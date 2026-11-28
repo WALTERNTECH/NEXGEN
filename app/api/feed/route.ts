@@ -14,7 +14,9 @@ export const maxDuration = 60;
 export async function GET() {
   const st = await getSettings();
   // A complete lead: a company (or an individual owing at least the minimum) with a verified email.
-  const COMPLETE = `direct_email is not null and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
+  // Strict: no exact figures, no lead. (Leads already emailed stay visible for their history.)
+  const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0) or auto_email_sent or replied_at is not null)`;
+  const COMPLETE = `direct_email is not null and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([
     q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by is_historical_backfill asc, created_at desc limit 1500`),
     one(`select count(*) as total,
@@ -39,8 +41,8 @@ export async function GET() {
     getSetting<string>("last_tick_at"),
     getSetting<string>("last_ingest_at"),
     one<{ n: number }>(`select count(*) as n from push_subs`),
-    one<{ queued: number; sent: number; sent_24h: number; failed: number }>(
-      `select count(*) filter (where status in ('queued','sending')) as queued, count(*) filter (where status = 'sent') as sent,
+    one<{ queued: number; sent: number; sent_24h: number; failed: number; held: number }>(
+      `select count(*) filter (where status in ('queued','scheduled','sending')) as queued, count(*) filter (where status = 'held') as held, count(*) filter (where status = 'sent') as sent,
          count(*) filter (where status = 'sent' and sent_at > now() - interval '24 hours') as sent_24h,
          count(*) filter (where status = 'failed') as failed from email_log`,
     ),
@@ -70,6 +72,15 @@ export async function GET() {
       return out;
     })().catch(() => []),
     now: new Date().toISOString(),
+    // "Sending soon": checked and lined up, still inside the unsend window.
+    soon: await q(
+      `select e.id, e.lead_id, e.kind, e.recipient_email, e.sender_email, e.send_at, e.origin, l.company_name, l.category
+       from email_log e join leads l on l.id = e.lead_id where e.status = 'scheduled' order by e.send_at`,
+    ),
+    waitingFigures: await one(
+      `select count(*) filter (where category = 'court') as court, count(*) filter (where category = 'debt') as debt, count(*) filter (where category = 'tax') as tax
+       from leads where direct_email is not null and not ${FIGURES}`,
+    ),
     leads,
     stats: { ...stats, ...queue, unread_replies: unread?.n ?? 0 },
     perDay,

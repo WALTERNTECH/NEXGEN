@@ -46,8 +46,8 @@ export const FIELDS: { key: string; token: string; label: string; also: string[]
   { key: "amount", token: "amount_owed", label: "Amount owed", also: ["amount", "balance", "owed", "debt_owed", "amount_due", "balance_due"] },
   { key: "exact_total_debt", token: "total_debt", label: "Total debt", also: ["exact_total_debt", "debt", "debt_amount", "total", "total_amount", "liabilities"] },
   { key: "exact_tax_debt", token: "tax_debt", label: "Tax owed", also: ["exact_tax_debt", "tax", "tax_amount", "tax_owed", "taxes", "tax_balance"], cats: ["tax", "court"] },
-  { key: "owed_to", token: "owed_to", label: "Owed to (agency or lender)", also: ["creditor", "lender", "bank", "plaintiff"] },
-  { key: "filed_date", token: "filed_date", label: "Date filed", also: ["date_filed", "filing_date", "filed", "date", "filed_on"] },
+  { key: "owed_to", token: "owed_to", label: "Owed to (agency, lender or who sued)", also: ["creditor", "lender", "bank", "plaintiff", "sued_by"] },
+  { key: "filed_date", token: "filed_date", label: "Date filed", also: ["date_filed", "filing_date", "filed", "date", "filed_on", "petition_date"] },
   { key: "days_in_distress", token: "days_since_filed", label: "Days since filed", also: ["days_in_distress", "days", "days_ago"] },
   { key: "case_number", token: "case_number", label: "Case number", also: ["case", "case_no", "case_num", "docket", "docket_number", "reference"] },
   { key: "agency", token: "court_or_agency", label: "Court or agency", also: ["agency", "court", "court_name", "tax_agency"] },
@@ -57,8 +57,10 @@ export const FIELDS: { key: string; token: string; label: string; also: string[]
   { key: "address", token: "address", label: "Business address", also: ["business_address", "street"] },
   { key: "secured_debt", token: "secured_debt", label: "Secured debt", also: ["secured"], cats: ["court"] },
   { key: "unsecured_debt", token: "unsecured_debt", label: "Unsecured debt", also: ["unsecured"], cats: ["court"] },
+  { key: "chapter", token: "chapter", label: "Bankruptcy chapter", also: ["bankruptcy_chapter", "chapter_11"], cats: ["court"] },
+  { key: "district", token: "district", label: "Court district", also: ["court_district", "federal_district"], cats: ["court", "debt"] },
   { key: "insolvency_stage", token: "stage", label: "Stage", also: ["insolvency_stage"] },
-  { key: "distress_type", token: "distress_type", label: "Type of distress", also: ["type", "distress", "chapter"] },
+  { key: "distress_type", token: "distress_type", label: "Type of distress", also: ["type", "distress"] },
   { key: "judge", token: "judge", label: "Judge", also: [], cats: ["court", "debt", "tax"] },
   { key: "trustee", token: "trustee", label: "Trustee", also: [], cats: ["court"] },
   { key: "dba", token: "trading_as", label: "Trading as (d/b/a)", also: ["dba", "d_b_a", "doing_business_as"] },
@@ -107,6 +109,7 @@ const FALLBACK: Record<string, string> = {
   matter: "the filing on record",
   days_in_distress: "several",
   distress_type: "court",
+  chapter: "bankruptcy",
 };
 
 export function money(v: number | string | null | undefined) {
@@ -130,6 +133,36 @@ export function longDate(date: string | null | undefined) {
 
 const noParens = (s: string | null | undefined) => (s ?? "").replace(/\s*\(.*$/, "").trim();
 
+const DIR: Record<string, string> = { N: "Northern", S: "Southern", E: "Eastern", W: "Western", M: "Middle", C: "Central" };
+/**
+ * "United States Bankruptcy Court, N.D. New York" → U.S. Bankruptcy Court for the Northern District of New York.
+ * "District Court, D. Colorado" → U.S. District Court for the District of Colorado.
+ */
+export function courtParts(name: string | null | undefined): { plain: string; district: string; state: string } | null {
+  const n = (name ?? "").trim().replace(/\.+$/, "");
+  const m = /^(?:United States |U\.S\. )?(Bankruptcy|District) Court(?:,\s*|\s+for the\s+|\s+)(.+)$/i.exec(n);
+  if (!m) return null;
+  const kind = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+  const rest = m[2].trim();
+  let district = "";
+  let state = "";
+  let x: RegExpExecArray | null;
+  if ((x = /^([NSEWMC])\.\s*D\.\s*(.+)$/i.exec(rest))) [district, state] = [`${DIR[x[1].toUpperCase()]} District of ${x[2]}`, x[2]];
+  else if ((x = /^D\.\s*(.+)$/i.exec(rest))) [district, state] = [`District of ${x[1]}`, x[1]];
+  else if ((x = /^(?:(Northern|Southern|Eastern|Western|Middle|Central)\s+)?District of (.+)$/i.exec(rest))) [district, state] = [rest, x[2]];
+  else return null;
+  if (/^columbia$/i.test(state.trim())) state = "District of Columbia";
+  return { plain: `U.S. ${kind} Court for the ${district}`, district, state: state.trim() };
+}
+
+/** "Chapter 11 — Subchapter V" → "Chapter 11 (Subchapter V)"; "" when the lead isn't a bankruptcy. */
+export function chapterOf(l: { category?: string | null; distress_type?: string | null }) {
+  const t = l.distress_type ?? "";
+  const ch = /chapter\s*(\d+)/i.exec(t)?.[1] ?? (l.category === "court" ? "11" : "");
+  if (!ch) return "";
+  return /subchapter\s*v\b/i.test(t) ? `Chapter ${ch} (Subchapter V)` : `Chapter ${ch}`;
+}
+
 /** One phrase that says exactly what happened to this lead, worded for where the lead came from. */
 function matter(l: RenderLead): { matter: string; owedTo: string; agency: string } {
   // A test lead reads like a state tax-list lead.
@@ -138,14 +171,17 @@ function matter(l: RenderLead): { matter: string; owedTo: string; agency: string
   const on = filed ? ` on ${filed}` : "";
   const ref = l.case_number ? ` (case ${l.case_number})` : "";
   if (src === "courtlistener") {
-    const court = l.court_name ? ` in the ${l.court_name}` : "";
-    if (l.category === "tax") return { matter: `the federal tax suit the United States filed${court}${on}${ref}`, owedTo: "the IRS", agency: l.court_name ?? "" };
+    const cp = courtParts(l.court_name);
+    const courtName = cp?.plain ?? (l.court_name ?? "").replace(/\.+$/, "");
+    const court = courtName ? ` in the ${courtName}` : "";
+    if (l.category === "tax") return { matter: `the federal tax lawsuit the United States filed${court}${on}${ref}`, owedTo: "the IRS", agency: courtName };
     if (l.category === "debt") {
+      // Commercial Debt lawsuit: who sued, in which court, when, which case.
       const by = l.creditor_summary ? ` ${l.creditor_summary}` : "";
-      return { matter: `the collection suit${by} filed${court}${on}${ref}`, owedTo: l.creditor_summary || "the lender", agency: l.court_name ?? "" };
+      return { matter: `the collection lawsuit${by} filed against the business${court}${on}${ref}`, owedTo: l.creditor_summary || "the lender", agency: courtName };
     }
-    const kind = l.distress_type && /chapter|subchapter/i.test(l.distress_type) ? `${l.distress_type} petition` : "bankruptcy petition";
-    return { matter: `the ${kind} filed${court}${on}${ref}`, owedTo: "your creditors", agency: l.court_name ?? "" };
+    // Courts: the bankruptcy case itself — chapter, court, date, case number.
+    return { matter: `the ${chapterOf(l) || "bankruptcy"} bankruptcy case filed${court}${on}${ref}`, owedTo: "your creditors", agency: courtName };
   }
   const agency = noParens(l.creditor_summary || l.court_name);
   if (src === "cdtfa")
@@ -163,7 +199,9 @@ function realOwner(l: RenderLead) {
   const full = l.founder_full_name?.trim();
   if (!full) return false;
   const n = plain(full);
-  return !(n && plain(l.company_name).startsWith(n));
+  // Only when the "name" IS the company name: Douglas Koch of Douglas Koch Designs is a real person.
+  const co = plain(l.company_name).replace(/\b(llc|l l c|inc|incorporated|corp|corporation|co|company|ltd|limited|lp|llp|pllc|pc|pbc)\b/g, " ").replace(/\s+/g, " ").trim();
+  return !(n && n === co);
 }
 
 /** "YAMAHA MOTOR FINANCE CORPORATION USA" → "Yamaha Motor Finance Corporation USA" */
@@ -179,6 +217,7 @@ export function rawVars(l: RenderLead, senderName: string): Record<string, strin
   if (l.creditor_summary) l = { ...l, creditor_summary: tidy(l.creditor_summary) };
   if (!realOwner(l)) l = { ...l, founder_full_name: null, founder_first_name: null, founder_last_name: null, founder_title: null };
   const m = matter(l);
+  const cp = (l.source ?? "courtlistener") === "courtlistener" ? courtParts(l.court_name) : null;
   const total = money(l.debt_amount) ?? l.liabilities_range ?? "";
   const tax = money(l.tax_debt) ?? "";
   const amount = (l.category === "tax" ? tax || money(l.debt_amount) : money(l.debt_amount) || tax) || "";
@@ -198,8 +237,10 @@ export function rawVars(l: RenderLead, senderName: string): Record<string, strin
     case_number: l.case_number || "",
     agency: m.agency,
     city: l.biz_city || "",
-    state: l.biz_state || "",
-    location: [l.biz_city, l.biz_state].filter(Boolean).join(", "),
+    state: l.biz_state || cp?.state || "",
+    location: [l.biz_city, l.biz_state || cp?.state].filter(Boolean).join(", "),
+    chapter: chapterOf(l),
+    district: cp?.district ?? "",
     address: l.biz_address || "",
     secured_debt: money(l.secured_debt) ?? "",
     unsecured_debt: money(l.unsecured_debt) ?? "",

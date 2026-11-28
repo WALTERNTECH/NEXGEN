@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useFeed, whenText } from "./feed";
+import { SendingSoon } from "./Checks";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash } from "./icons";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
@@ -176,8 +177,21 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
   const plans = (feed?.sendPlans ?? []).filter((p) => p.queued > 0);
   const waiting = (feed?.waiting ?? []).filter((w) => w.queued > 0);
 
+  const wf = feed?.waitingFigures;
+  const wfCount = wf ? Number(wf.court) + Number(wf.debt) + Number(wf.tax) : 0;
+
   return (
     <>
+      <SendingSoon list={feed?.soon ?? []} onDone={refresh} toast={toast} onOpen={(id) => openLead(id)} />
+      {wfCount > 0 && (
+        <div className="notice" style={{ marginBottom: 10 }}>
+          <b>No exact figures, no lead:</b> {wfCount} compan{wfCount === 1 ? "y has" : "ies have"} a contact but no exact amount in the record yet
+          {wf && Number(wf.court) ? ` (Courts ${wf.court}` : " ("}
+          {wf && Number(wf.debt) ? `${Number(wf.court) ? ", " : ""}Commercial Debt ${wf.debt}` : ""}
+          {wf && Number(wf.tax) ? `${Number(wf.court) || Number(wf.debt) ? ", " : ""}Tax ${wf.tax}` : ""}) — they stay out of the list and are never emailed until the
+          figures are read from the court filing. With a PACER login in Settings → Court documents, NEXGEN buys that one filing and reads them.
+        </div>
+      )}
       {waiting.map((w) => (
         <div className="notice" style={{ marginBottom: 10 }} key={w.category}>
           <b>

@@ -134,7 +134,6 @@ create table if not exists email_log (
   sent_at timestamptz
 );
 -- The first (new lead) email can exist only once per address, ever.
-create unique index if not exists email_log_initial_once on email_log (recipient_email) where kind = 'initial';
 -- At most one follow-up waiting per lead at a time.
 create unique index if not exists email_log_followup_queued on email_log (lead_id) where kind = 'followup' and status = 'queued';
 create index if not exists email_log_queue_idx on email_log (status, created_at);
@@ -216,7 +215,6 @@ create index if not exists leads_research_queue_idx on leads (status, research_c
 alter table leads add column if not exists owner_lookup_note text;
 create index if not exists leads_category_idx on leads (category, created_at desc);
 -- Update D: a lead can receive the new-lead email once, and an address can receive it once.
-create unique index if not exists email_log_initial_lead_once on email_log (lead_id) where kind = 'initial';
 
 -- Deleting a lead: its case is remembered so imports don't bring it back (and research credits aren't spent on it again),
 -- and an address that already got an email stays blocked, so deleting never opens the door to a second email.
@@ -234,6 +232,39 @@ do $$ begin
     create trigger leads_skip_deleted before insert on leads for each row execute function leads_skip_deleted();
   end if;
 end $$;
+
+-- Rules & checklists (lib/checks.ts): every lead is checked before it counts as a lead and again right before each email.
+alter table leads add column if not exists checks jsonb;
+alter table leads add column if not exists checks_ok boolean not null default false;
+alter table leads add column if not exists checks_at timestamptz;
+alter table leads add column if not exists contact_confirmed_at timestamptz;
+alter table leads add column if not exists figures_doc jsonb;
+create table if not exists mx_cache (domain text primary key, ok boolean not null, hosts text, checked_at timestamptz not null default now());
+-- Unsend: an email waits a few minutes as 'scheduled' (send_at) before it really goes; until then it can be unsent.
+alter table email_log add column if not exists send_at timestamptz;
+create index if not exists email_log_scheduled_idx on email_log (status, sender_email, send_at);
+-- Emails you unsent, emails held by a failed check, and emails that reached the wrong person don't block a correct email later.
+drop index if exists email_log_initial_once;
+drop index if exists email_log_initial_lead_once;
+create unique index if not exists email_log_initial_addr_v2 on email_log (recipient_email) where kind = 'initial' and status not in ('unsent','held','cancelled','wrong_recipient');
+create unique index if not exists email_log_initial_lead_v2 on email_log (lead_id) where kind = 'initial' and status not in ('unsent','held','cancelled','wrong_recipient');
+-- Court documents bought from PACER (through CourtListener's RECAP Fetch) to read exact figures.
+create table if not exists pacer_buys (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid references leads(id) on delete set null,
+  recap_document bigint not null,
+  request_id text,
+  kind text,
+  pages int,
+  est_cost numeric not null default 0,
+  status text not null default 'requested',
+  error text,
+  created_at timestamptz not null default now(),
+  done_at timestamptz
+);
+create unique index if not exists pacer_buys_doc_once on pacer_buys (recap_document) where status <> 'failed';
+alter table mx_cache enable row level security;
+alter table pacer_buys enable row level security;
 
 create table if not exists cl_budget (bucket text primary key, minute timestamptz not null, used int not null default 0);
 alter table cl_budget enable row level security;

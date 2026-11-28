@@ -9,6 +9,7 @@ import { sendMail } from "@/lib/mailer";
 import { logRun } from "@/lib/runs";
 import { sealText, openText, openRows } from "@/lib/privacy";
 import { json, bad, body } from "../../_util";
+import { verifyLead } from "@/lib/checks";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -17,7 +18,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 async function detail(id: string) {
   const lead = await one<{ category: Category; company_name: string } & Record<string, unknown>>(
-    `select ${LEAD_COLS}, raw, case_summary, case_notes from leads where id = $1`,
+    `select ${LEAD_COLS}, raw, case_summary, case_notes, checks from leads where id = $1`,
     [id],
   );
   if (!lead) return null;
@@ -39,6 +40,9 @@ export async function GET(_: Request, { params }: Ctx) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return bad("not found", 404);
   await q(`update leads set seen_at = coalesce(seen_at, now()) where id = $1`, [id]);
+  // The checklist is always fresh when you open a lead.
+  const age = await one<{ stale: boolean }>(`select (checks_at is null or checks_at < updated_at or checks_at < now() - interval '1 hour') as stale from leads where id = $1`, [id]);
+  if (age?.stale) await verifyLead(id).catch(() => null);
   const d = await detail(id);
   return d ? json(d) : bad("not found", 404);
 }
@@ -90,6 +94,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return bad("That email address doesn't look right");
     set("direct_email", e || null);
     if (e) set("email_status", "entered");
+    // A new address must pass every check again; an earlier "I checked this contact" doesn't carry over.
+    set("contact_confirmed_at", null);
   }
   if (b.status === "unsubscribed" || b.status === "replied" || b.status === "contacted") set("status", b.status);
   if (!sets.length) return bad("Nothing to change");
@@ -105,6 +111,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
        and (direct_email is not null or direct_mobile is not null)`,
     [id],
   );
+  await verifyLead(id);
   return json(await detail(id));
 }
 
@@ -167,6 +174,21 @@ export async function POST(req: Request, { params }: Ctx) {
     } catch (e) {
       return bad(`Sending failed: ${(e as Error).message}`);
     }
+    return json({ ok: true, ...(await detail(id)) });
+  }
+  if (b.action === "confirm_contact" || b.action === "unconfirm_contact") {
+    const on = b.action === "confirm_contact";
+    const l = await one<{ company_name: string; direct_email: string | null }>(
+      `update leads set contact_confirmed_at = ${on ? "now()" : "null"} where id = $1 returning company_name, direct_email`,
+      [id],
+    );
+    if (!l) return bad("not found", 404);
+    await logRun("system", true, `${on ? "You confirmed" : "Confirmation removed for"} the contact ${l.direct_email ?? ""} at ${l.company_name}`, { lead_id: id });
+    await verifyLead(id);
+    return json({ ok: true, ...(await detail(id)) });
+  }
+  if (b.action === "recheck") {
+    await verifyLead(id);
     return json({ ok: true, ...(await detail(id)) });
   }
   if (b.action === "read") {

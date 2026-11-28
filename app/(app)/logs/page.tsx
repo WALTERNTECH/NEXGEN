@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useFeed } from "@/components/feed";
 import { api, fmtTime } from "@/components/util";
+import { EmailActions } from "@/components/Checks";
 
 interface Run {
   id: number;
@@ -37,10 +38,21 @@ const KINDS = [
 ] as const;
 
 const KIND_LABEL: Record<string, string> = { ingest: "Courts", enrich: "Contacts", webhook: "Callback", send: "Email", inbox: "Reply", system: "System" };
-const STATUS_TONE: Record<string, string> = { sent: "green", queued: "amber", sending: "amber", failed: "red", cancelled: "gray" };
+const STATUS_TONE: Record<string, string> = {
+  sent: "green",
+  queued: "amber",
+  scheduled: "amber",
+  sending: "amber",
+  failed: "red",
+  cancelled: "gray",
+  held: "red",
+  unsent: "gray",
+  wrong_recipient: "red",
+};
+const STATUS_LABEL: Record<string, string> = { scheduled: "sending soon", held: "held by checks", unsent: "unsent", wrong_recipient: "wrong person · blocked" };
 
 export default function LogsPage() {
-  const { openLead, feed } = useFeed();
+  const { openLead, feed, toast } = useFeed();
   const [kind, setKind] = useState<string>("all");
   const [view, setView] = useState<"runs" | "emails">("runs");
   const [d, setD] = useState<{ runs: Run[]; emails: Mail[]; dedupe: { addresses: number; initial_sent: number; dupes: number } } | null>(null);
@@ -115,12 +127,15 @@ export default function LogsPage() {
             <div className="log-row" key={m.id} style={{ cursor: "pointer" }} onClick={() => openLead(m.lead_id)}>
               <span className="small">{fmtTime(m.sent_at ?? m.created_at)}</span>
               <span>
-                <span className={`pill ${STATUS_TONE[m.status] ?? "gray"}`}>{m.status}</span>
+                <span className={`pill ${STATUS_TONE[m.status] ?? "gray"}`}>{STATUS_LABEL[m.status] ?? m.status}</span>
               </span>
               <span>
-                <b>{m.kind === "initial" ? "New-lead email" : m.kind === "followup" ? "Follow-up" : "Reply"}</b> → {m.recipient_email}{" "}
+                <b>{m.kind === "initial" ? "New-lead email" : m.kind === "followup" ? "Follow-up" : m.kind === "correction" ? "“Sent in error” note" : "Reply"}</b> → {m.recipient_email}{" "}
                 <span className="muted">· {m.company_name}{m.origin ? ` · ${m.origin}` : ""}</span>
                 {m.error && <div className="small" style={{ color: "var(--bad)" }}>{m.error}</div>}
+              </span>
+              <span onClick={(ev) => ev.stopPropagation()}>
+                <EmailActions e={m} onDone={load} toast={toast} />
               </span>
             </div>
           ))

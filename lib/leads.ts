@@ -3,4 +3,6 @@ export const LEAD_COLS = `id, category, company_name, case_name, case_number, co
   company_domain, direct_email, email_status, direct_mobile, linkedin_url, status, auto_email_sent, contacted_at, last_email_at,
   followups_sent, replied_at, unread_replies, seen_at, cl_url, created_at, is_historical_backfill, tax_debt, secured_debt,
   unsecured_debt, priority_debt, liabilities_range, figures_source, judge, trustee, dba, details_checked_at, owner_lookup_note, owner_lookup_at, source, biz_city, biz_state, biz_address,
-  (select e.status from email_log e where e.lead_id = leads.id and e.status in ('queued','sending') limit 1) as queued`;
+  (select e.status from email_log e where e.lead_id = leads.id and e.status in ('queued','scheduled','sending') limit 1) as queued,
+  checks_ok, checks_at, contact_confirmed_at,
+  (select jsonb_agg(c->>'label') from jsonb_array_elements(coalesce(checks->'checks', '[]'::jsonb)) c where (c->>'ok')::boolean = false) as checks_failed`;

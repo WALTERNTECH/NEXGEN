@@ -24,8 +24,22 @@ export function whenText(iso: string | null) {
   return new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
+export interface SoonEmail {
+  id: string;
+  lead_id: string;
+  kind: string;
+  recipient_email: string;
+  sender_email: string | null;
+  send_at: string;
+  origin: string | null;
+  company_name: string;
+  category: Category;
+}
+
 export interface Feed {
   sendPlans?: SendPlan[];
+  soon?: SoonEmail[];
+  waitingFigures?: { court: number; debt: number; tax: number } | null;
   waiting?: { category: string; assigned: string | null; queued: number }[];
   now: string;
   leads: Lead[];
@@ -43,6 +57,7 @@ export interface Feed {
     sent: number;
     sent_24h: number;
     failed: number;
+    held?: number;
     unread_replies: number;
     backfill: number;
   };

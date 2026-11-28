@@ -53,6 +53,10 @@ export interface Settings {
   apify_daily_budget: number;
   sender_name: string;
   physical_address: string;
+  /** Every email waits this many minutes as "Sending soon" before it really goes: the window to unsend it. */
+  unsend_window_min: number;
+  /** Most NEXGEN may spend per month buying court documents from PACER to read exact figures (USD). */
+  pacer_monthly_budget: number;
   categories: Record<Category, CategoryConf>;
 }
 
@@ -85,6 +89,9 @@ export const DEFAULT_SETTINGS: Settings = {
   apify_daily_budget: 1,
   sender_name: "",
   physical_address: "",
+  unsend_window_min: 5,
+  // PACER waives the bill when it is $30 or less a quarter: $9 a month stays inside that.
+  pacer_monthly_budget: 9,
   categories: {
     court: { on: true, query: DEFAULT_QUERIES.court, auto_send: false },
     tax: { on: true, query: DEFAULT_QUERIES.tax, auto_send: false },
@@ -135,6 +142,8 @@ export async function saveSettings(patch: Partial<Settings>) {
   next.send_weekends = next.send_weekends !== false;
   next.warmup_gap_min = Math.min(600, Math.max(5, Math.round(Number(next.warmup_gap_min)) || 120));
   next.enrich_backfill = Boolean(next.enrich_backfill);
+  next.unsend_window_min = Math.min(60, Math.max(1, Math.round(Number(next.unsend_window_min)) || 5));
+  next.pacer_monthly_budget = Math.min(500, Math.max(0, Math.round(Number(next.pacer_monthly_budget) * 100) / 100 || 0));
   await setSetting("app", next);
   return next;
 }
@@ -379,15 +388,15 @@ const SIGN = `\n\nBest regards,\n{{your_name}}`;
 export const DEFAULT_TEMPLATES: Record<Category, Record<TemplateKind, { subject: string; body: string }>> = {
   court: {
     initial: {
-      subject: "{{company_name}} — your {{distress_type}} case[[ {{case_number}}]]",
+      subject: "{{company_name}} — your {{chapter}} case[[ {{case_number}}]]",
       body:
-        `Hi {{first_name}},\n\nI saw {{what_happened}}.[[ The schedules show {{total_debt}} in liabilities.]]\n\n` +
+        `Hi {{first_name}},\n\nI saw {{what_happened}}.[[ The schedules list {{total_debt}} in liabilities.]][[ {{secured_debt}} of that is secured and {{unsecured_debt}} unsecured.]]\n\n` +
         `The next few weeks decide how much of the plan you control. I work with owners in restructuring to keep the business theirs and the creditors aligned. ` +
         `Would a 15-minute call this week help?` +
         SIGN,
     },
     followup: {
-      subject: "Re: {{company_name}} — your {{distress_type}} case[[ {{case_number}}]]",
+      subject: "Re: {{company_name}} — your {{chapter}} case[[ {{case_number}}]]",
       body:
         `Hi {{first_name}},\n\nFollowing up on my note about {{company_name}}'s case[[ ({{case_number}})]]. If now isn't the right time, reply "not now" and I won't write again.` +
         SIGN,
@@ -442,4 +451,26 @@ export async function saveTemplate(t: { kind: TemplateKind; category: Category; 
 /** Auto-send for a category only runs once its new-lead template has been saved. */
 export async function templateSaved(category: Category) {
   return Boolean(await one(`select 1 from templates where id = $1`, [tid("initial", category)]));
+}
+
+// ---- PACER login (to buy a court document's text when its exact figures aren't public yet) ----
+// Saved encrypted, like the mailbox passwords. It is only ever sent to CourtListener's RECAP Fetch service,
+// which logs in to PACER once for the purchase and doesn't keep it.
+export interface PacerLogin {
+  username: string;
+  password: string;
+}
+export async function pacerLogin(): Promise<PacerLogin | null> {
+  const v = await getSetting<string>("secret:PACER");
+  if (!v) return null;
+  try {
+    const p = JSON.parse(unseal(v)) as PacerLogin;
+    return p.username && p.password ? p : null;
+  } catch {
+    return null;
+  }
+}
+export async function savePacerLogin(p: PacerLogin | null) {
+  if (!p) await q(`delete from settings where key = 'secret:PACER'`);
+  else await setSetting("secret:PACER", seal(JSON.stringify({ username: p.username.trim(), password: p.password })));
 }

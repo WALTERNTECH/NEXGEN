@@ -3,12 +3,13 @@
 import { Skeleton } from "@/components/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
+import { ChecksCard, EmailActions } from "./Checks";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 interface EmailRow {
   id: string;
-  kind: "initial" | "followup" | "reply";
+  kind: "initial" | "followup" | "reply" | "correction";
   recipient_email: string;
   subject: string | null;
   body: string | null;
@@ -35,7 +36,7 @@ interface Detail {
   physical_address: string;
 }
 
-const KIND: Record<string, string> = { initial: "New-lead email", followup: "Follow-up", reply: "Your reply" };
+const KIND: Record<string, string> = { initial: "New-lead email", followup: "Follow-up", reply: "Your reply", correction: "“Sent in error” note" };
 
 export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const { toast, refresh, leadFocus } = useFeed();
@@ -296,6 +297,16 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             )}
           </div>
 
+          <ChecksCard
+            checks={l.checks}
+            confirmed={Boolean(l.contact_confirmed_at)}
+            busy={busy === "checks"}
+            onConfirm={(on) =>
+              act("checks", () => api(`/api/leads/${id}`, { method: "POST", json: { action: on ? "confirm_contact" : "unconfirm_contact" } }), on ? "Confirmed by you" : "Confirmation removed")
+            }
+            onRecheck={() => act("checks", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "recheck" } }), "Checked again")}
+          />
+
           <div className="card" style={{ padding: 14 }} id="sec-email">
             <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
               <div className="section-t" style={{ margin: 0 }}>
@@ -333,16 +344,16 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
               {pkind === "initial" ? (
                 <button
                   className="btn primary"
-                  disabled={!l.direct_email || l.auto_email_sent || Boolean(l.queued) || l.status === "unsubscribed" || busy === "initial"}
+                  disabled={!l.direct_email || l.auto_email_sent || Boolean(l.queued) || l.status === "unsubscribed" || busy === "initial" || (l.source !== "test" && l.checks?.ok === false)}
                   onClick={() => act("initial", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "send", kind: "initial" } }), "New-lead email queued")}
                 >
                   <IMail />
-                  {l.auto_email_sent ? "Already sent — never twice" : l.queued ? "Queued" : "Send this email"}
+                  {l.auto_email_sent ? "Already sent — never twice" : l.queued ? "Queued" : l.source !== "test" && l.checks?.ok === false ? "Held — checks not passed" : "Send this email"}
                 </button>
               ) : (
                 <button
                   className="btn primary"
-                  disabled={!l.auto_email_sent || Boolean(l.queued) || l.status === "unsubscribed" || busy === "followup"}
+                  disabled={!l.auto_email_sent || Boolean(l.queued) || l.status === "unsubscribed" || busy === "followup" || (l.source !== "test" && l.checks?.ok === false)}
                   onClick={() => act("followup", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "send", kind: "followup" } }), "Follow-up queued")}
                 >
                   <IReply />
@@ -374,6 +385,9 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
                       {x.e.subject && <div style={{ fontWeight: 600, marginBottom: 4 }}>{x.e.subject}</div>}
                       {x.e.body ? <pre>{x.e.body}</pre> : <span className="small">Written from the template when it goes out.</span>}
                       {x.e.error && <div className="notice err" style={{ marginTop: 8 }}>{x.e.error}</div>}
+                      <div className="row" style={{ marginTop: 8 }}>
+                        <EmailActions e={x.e} onDone={load} toast={toast} />
+                      </div>
                     </div>
                   ) : "r" in x && x.r ? (
                     <div className="msg in" key={x.r.id}>

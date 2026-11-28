@@ -12,7 +12,9 @@ import {
   mailboxes,
   categoriesWithoutMailbox,
   categoriesFor,
+  mailboxFor,
   type Category,
+  type Mailbox,
 } from "./config";
 import { q, one, tx, lease, release } from "./db";
 import { searchCategory, docketUrl, ymd, RateLimited, type ClDocket } from "./courtlistener";
@@ -24,41 +26,17 @@ import { enrich, result, account, leadIdOf, leadFinder, leadFinderResult, GOOD_E
 import { hunterEmailFinder, hunterDomainSearch } from "./sources";
 import { findOwner, findWebsite, baseName } from "./owners";
 
-const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|mac|proton|protonmail|comcast|att|sbcglobal|verizon|bellsouth|cox|charter|earthlink|gmx|mail|zoho)\./;
-const GENERIC_WORD = /^(INC|LLC|LTD|CORP|CO|COMPANY|THE|AND|OF|GROUP|SERVICES?|SOLUTIONS?|PARTNERS?|ASSOCIATES?|HOLDINGS?|ENTERPRISES?|INTERNATIONAL|USA|US|AMERICA|AMERICAN|GLOBAL|CONSULTING|MANAGEMENT|SYSTEMS?|TECHNOLOG(Y|IES)|INDUSTRIES|LLP|PC|PLLC|LP|DBA|NEW|FIRST)$/;
-
-/**
- * Only keep an email that provably belongs to this business — never a same-name person somewhere else.
- *  - on the company's own website that NEXGEN verified earlier (name + state on the page), or
- *  - with no verified website: the domain must contain the business name's first two distinctive words
- *    ("Salt Brewing" → needs "salt" AND "brewing"; "Access Carolina" ≠ foxcarolina.com).
- * University/government addresses and free mailboxes (gmail, yahoo…) can't be tied to a business, so they're refused.
- */
-export function emailFitsCompany(email: string, lead: { company_name: string; dba?: string | null; company_domain?: string | null; is_individual?: boolean | null }): boolean {
-  const domain = email.split("@")[1]?.toLowerCase() ?? "";
-  if (!domain || /\.(edu|gov|mil)$/.test(domain) || FREE_MAIL.test(domain)) return false;
-  if (lead.company_domain) return domain === lead.company_domain.toLowerCase() || domain.endsWith("." + lead.company_domain.toLowerCase());
-  const label = domain.split(".")[0].replace(/[^a-z0-9]/g, "");
-  const names = [lead.is_individual ? lead.dba : lead.company_name, lead.dba].filter(Boolean) as string[];
-  return names.some((n) => {
-    const words = baseName(n)
-      .split(" ")
-      .map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, ""))
-      .filter((w) => w.length >= 3 && !GENERIC_WORD.test(w.toUpperCase()));
-    const need = words.slice(0, 2);
-    // One distinctive word ("Seismic") is easy to find inside other names (boreholeseismic): the domain must start with it.
-    if (need.length === 1) return label.startsWith(need[0]);
-    return need.length > 0 && need.every((w) => label.includes(w));
-  });
-}
+import { emailFitsCompany, verifyLead, verifyPending, unfilled } from "./checks";
+export { emailFitsCompany };
 import { importCdtfa, importSba } from "./importers";
 import { importStateTaxes } from "./statetax";
 import { runApifyFeeds } from "./apify";
 import { render, sendMail, mailReady, type LeadVars } from "./mailer";
 import { checkInbox } from "./inbox";
-import { sealText } from "./privacy";
+import { sealText, openText } from "./privacy";
 import { currentCheck, warmupCap, inUsBusinessHours, nextSendAllowed, scheduleNextSend, sendPaused, sentLast24h } from "./deliverability";
 import { notify } from "./push";
+import { buyFigures } from "./pacer";
 import { logRun } from "./runs";
 
 const MAX_NEW_PER_CATEGORY = 40;
@@ -325,7 +303,7 @@ export async function refreshDetails(budgetMs = 25_000, onlyId?: string): Promis
         : `select id, category, external_case_id, company_name, founder_full_name, status, is_historical_backfill, raw, case_name, case_number, court_id, court_name, filing_date::text as filing_date, judge, trustee, cl_url, is_individual, direct_email, debt_amount, owner_lookup_at from leads
            where source = 'courtlistener' and (not is_historical_backfill or direct_email is not null or is_individual)
              and (details_checked_at is null
-                  or ((debt_amount is null or founder_full_name is null) and filing_date > current_date - 45 and details_checked_at < now() - interval '3 days'))
+                  or ((debt_amount is null or founder_full_name is null) and filing_date > current_date - 90 and details_checked_at < now() - interval '1 day'))
            order by (direct_email is not null and details_checked_at is null) desc, (is_individual and details_checked_at is null) desc,
                     (details_checked_at is null) desc, is_historical_backfill asc, created_at desc limit 12`,
       onlyId ? [onlyId] : [],
@@ -375,7 +353,7 @@ export async function refreshDetails(budgetMs = 25_000, onlyId?: string): Promis
            secured_debt = coalesce($5, secured_debt), unsecured_debt = coalesce($6, unsecured_debt), priority_debt = coalesce($7, priority_debt),
            liabilities_range = coalesce($8, liabilities_range), figures_source = coalesce($9, figures_source),
            judge = coalesce($10, judge), trustee = coalesce($11, trustee), dba = coalesce($12, dba),
-           case_summary = $13, case_notes = $14, details_checked_at = now(),
+           case_summary = $13, case_notes = $14, details_checked_at = now(), figures_doc = $22,
            founder_full_name = coalesce(founder_full_name, $15), founder_first_name = coalesce(founder_first_name, $16),
            founder_last_name = coalesce(founder_last_name, $17), founder_title = coalesce(founder_title, $18), founder_source = coalesce(founder_source, $19),
            status = $20, owner_lookup_at = case when $21 then null else owner_lookup_at end, updated_at = now()
@@ -402,6 +380,7 @@ export async function refreshDetails(budgetMs = 25_000, onlyId?: string): Promis
           founder?.source ?? null,
           nextStatus,
           reResearch,
+          det.wanted ? JSON.stringify(det.wanted) : null,
         ],
       );
       n++;
@@ -905,6 +884,9 @@ export type EmailKind = "initial" | "followup";
  * Unique indexes make a second new-lead email impossible per lead AND per address, even across parallel requests.
  */
 export async function queueEmail(leadId: string, kind: EmailKind, origin: "auto" | "bulk" | "manual" | "auto-followup") {
+  // Rules & checklists first: an email is only ever queued for a lead whose every check passes (lib/checks.ts).
+  const v = await verifyLead(leadId);
+  if (v && !v.ok) return { ok: false, reason: `Checks not passed: ${v.failed.join("; ")}` };
   try {
     return await tx(async (t) => {
       const lead = (await t.query<LeadRow>(`select * from leads where id = $1 for update`, [leadId])).rows[0];
@@ -928,9 +910,88 @@ export async function queueEmail(leadId: string, kind: EmailKind, origin: "auto"
   }
 }
 
+type Job = { id: string; lead_id: string; kind: EmailKind; recipient_email: string; origin: string | null };
+
+/**
+ * The gate every email passes, twice: when it's lined up, and again the moment before it goes.
+ * The lead's full checklist (contact, case, figures) must pass, the address must still be the lead's confirmed one,
+ * the lead's category must send from this mailbox, and every placeholder must have filled.
+ */
+async function preSend(job: Job, m: Mailbox, s: Awaited<ReturnType<typeof getSettings>>) {
+  const lead = await one<LeadRow & { followups_sent: number; source: string | null }>(`select * from leads where id = $1`, [job.lead_id]);
+  if (!lead) return { ok: false as const, cancel: "Lead removed" };
+  if (lead.status === "unsubscribed") return { ok: false as const, cancel: "Unsubscribed" };
+  if (job.kind === "initial" && lead.auto_email_sent) return { ok: false as const, cancel: "Already contacted" };
+  const reasons: string[] = [];
+  const v = await verifyLead(lead.id);
+  if (v && !v.ok) reasons.push(...v.failed);
+  if ((lead.direct_email ?? "").toLowerCase() !== job.recipient_email.toLowerCase()) reasons.push("The lead's address changed after this email was queued");
+  const box = await mailboxFor(lead.category);
+  if (!box || box.email.toLowerCase() !== m.email.toLowerCase()) reasons.push(`${CATEGORY_LABEL[lead.category]} doesn't send from ${m.email}`);
+  const tpl = await getTemplate(job.kind, lead.category);
+  const subject = render(tpl.subject, lead, s);
+  const body = render(tpl.body, lead, s);
+  if (unfilled(subject) || unfilled(body)) reasons.push("A placeholder in the template couldn't be filled for this lead");
+  if (reasons.length) return { ok: false as const, reasons, lead };
+  return { ok: true as const, lead, subject, body };
+}
+
+async function hold(job: Job, company: string, reasons: string[]) {
+  await q(`update email_log set status = 'held', error = $2 where id = $1`, [job.id, ("Held — " + reasons.join("; ")).slice(0, 800)]);
+  await logRun("send", false, `Email to ${job.recipient_email} (${company}) held — ${reasons.join("; ")}`, { lead_id: job.lead_id, log_id: job.id });
+}
+
+/** Really send one email whose unsend window is over. */
+async function sendJob(job: Job, m: Mailbox, s: Awaited<ReturnType<typeof getSettings>>): Promise<"sent" | "held" | "error"> {
+  const g = await preSend(job, m, s);
+  if (!g.ok) {
+    if ("cancel" in g && g.cancel) {
+      await q(`update email_log set status = 'cancelled', error = $2 where id = $1`, [job.id, g.cancel]);
+      return "held";
+    }
+    await hold(job, g.lead?.company_name ?? "", g.reasons ?? []);
+    return "held";
+  }
+  const lead = g.lead;
+  const thread =
+    job.kind === "followup"
+      ? (await one<{ message_id: string }>(`select message_id from email_log where lead_id = $1 and status = 'sent' and message_id is not null order by sent_at desc limit 1`, [lead.id]))?.message_id
+      : null;
+  try {
+    const r = await sendMail({ to: job.recipient_email, subject: g.subject, body: g.body, leadId: lead.id, inReplyTo: thread, from: m });
+    await q(`update email_log set status = 'sent', sent_at = now(), subject = $2, body = $3, message_id = $4, sender_email = $5 where id = $1`, [
+      job.id,
+      sealText(g.subject),
+      sealText(g.body),
+      r.messageId,
+      r.sender,
+    ]);
+    if (job.kind === "initial")
+      await q(
+        `update leads set auto_email_sent = true, contacted_at = now(), last_email_at = now(),
+           status = case when status in ('replied','unsubscribed') then status else 'contacted' end, updated_at = now() where id = $1`,
+        [lead.id],
+      );
+    else await q(`update leads set followups_sent = followups_sent + 1, last_email_at = now(), updated_at = now() where id = $1`, [lead.id]);
+    await logRun(
+      "send",
+      true,
+      `${CATEGORY_LABEL[lead.category]} ${job.kind === "initial" ? "new-lead email" : "follow-up"} sent from ${m.email} to ${job.recipient_email} (${lead.company_name})`,
+      { lead_id: lead.id, log_id: job.id },
+    );
+    return "sent";
+  } catch (e) {
+    await q(`update email_log set status = 'failed', error = $2 where id = $1`, [job.id, (e as Error).message.slice(0, 400)]);
+    await logRun("send", false, `Sending from ${m.email} to ${job.recipient_email} failed: ${(e as Error).message}`);
+    return "error";
+  }
+}
+
 /**
  * Send what's queued. Every mailbox works through its own categories' queue (Tax → its mailbox, Debt → its mailbox…),
- * each with its own domain check, warm-up allowance and spacing. One email per mailbox per run while warming up.
+ * each with its own domain check, warm-up allowance and spacing.
+ * Each email is first checked and lined up as "Sending soon" for the unsend window (Settings → Sending rules);
+ * only when the window is over is it checked again and really sent. Until then it can be unsent.
  */
 export async function processQueue(max = 25): Promise<string> {
   const ready = await mailReady();
@@ -942,8 +1003,9 @@ export async function processQueue(max = 25): Promise<string> {
   const report: string[] = [];
   try {
     const s = await getSettings();
-    await q(`update email_log set status = 'failed', error = 'Interrupted — check Sent folder before retrying' where status = 'sending' and created_at < now() - interval '15 minutes'`);
-    // Emails you send one at a time from a lead go out right away; bulk and automatic ones keep to business hours and spacing.
+    // Only one sender runs at a time (the lease), so anything still "sending" here was cut off mid-send.
+    await q(`update email_log set status = 'failed', error = 'Interrupted — check Sent folder before retrying' where status = 'sending' and coalesce(send_at, created_at) < now() - interval '10 minutes'`);
+    // Emails you send one at a time from a lead skip business hours and spacing (they still wait out the unsend window).
     const offHours = s.us_business_hours && !inUsBusinessHours(new Date(), s.send_weekends);
     const boxes = await mailboxes();
     // A category without its own mailbox just waits (it never borrows another category's address).
@@ -960,14 +1022,33 @@ export async function processQueue(max = 25): Promise<string> {
         report.push(`${m.email}: held (domain records)`);
         continue;
       }
-      const manualOnly = offHours || !(await nextSendAllowed(m.email));
-      const warm = await warmupCap(s.daily_limit, s.warmup_gap_min, m.email);
-      let sent = 0;
       const t0 = Date.now();
+      let sent = 0;
+      let held = 0;
+      // 1. The unsend window is over: check again, then send.
       while (sent < max && Date.now() - t0 < 30_000) {
+        const job = await one<Job>(
+          `update email_log set status = 'sending' where id = (
+             select id from email_log where status = 'scheduled' and sender_email = $1 and send_at <= now()
+             order by send_at limit 1 for update skip locked
+           ) and status = 'scheduled' returning id, lead_id, kind, recipient_email, origin`,
+          [m.email.toLowerCase()],
+        );
+        if (!job) break;
+        const r = await sendJob(job, m, s);
+        if (r === "sent") sent++;
+        else if (r === "held") held++;
+        else break;
+      }
+      // 2. Line up what's next: checked now, sent once the unsend window has passed.
+      const warm = await warmupCap(s.daily_limit, s.warmup_gap_min, m.email);
+      let lined = 0;
+      for (let tries = 0; tries < 12 && Date.now() - t0 < 40_000; tries++) {
+        const manualOnly = offHours || !(await nextSendAllowed(m.email));
         const st = await sentLast24h(m.email);
-        if (st.today >= warm.cap) {
-          if (sent === 0)
+        const ahead = await one<{ n: number }>(`select count(*) as n from email_log where status in ('scheduled','sending') and sender_email = $1`, [m.email.toLowerCase()]);
+        if (st.today + Number(ahead?.n ?? 0) >= warm.cap) {
+          if (!sent && !lined)
             await noteOnce(
               `cap:${m.email}`,
               warm.warming
@@ -976,76 +1057,112 @@ export async function processQueue(max = 25): Promise<string> {
             );
           break;
         }
-        const job = await one<{ id: string; lead_id: string; kind: EmailKind; recipient_email: string }>(
-          `update email_log set status = 'sending' where id = (
+        const job = await one<Job>(
+          `update email_log set status = 'scheduled', sender_email = $2, send_at = now() + make_interval(mins => $3) where id = (
              select e.id from email_log e join leads l on l.id = e.lead_id
              where e.status = 'queued' and l.category = any($1) ${manualOnly ? "and e.origin = 'manual'" : ""}
              order by (e.origin = 'manual') desc, e.created_at limit 1 for update of e skip locked
-           ) and status = 'queued' returning id, lead_id, kind, recipient_email`,
-          [cats],
+           ) and status = 'queued' returning id, lead_id, kind, recipient_email, origin`,
+          [cats, m.email.toLowerCase(), s.unsend_window_min],
         );
         if (!job) break;
-        const lead = await one<LeadRow & { followups_sent: number }>(`select * from leads where id = $1`, [job.lead_id]);
-        if (!lead || lead.status === "unsubscribed" || (job.kind === "initial" && lead.auto_email_sent)) {
-          await q(`update email_log set status = 'cancelled', error = $2 where id = $1`, [
-            job.id,
-            !lead ? "Lead removed" : lead.status === "unsubscribed" ? "Unsubscribed" : "Already contacted",
-          ]);
-          continue;
+        const g = await preSend(job, m, s);
+        if (!g.ok) {
+          if ("cancel" in g && g.cancel) await q(`update email_log set status = 'cancelled', error = $2 where id = $1`, [job.id, g.cancel]);
+          else await hold(job, g.lead?.company_name ?? "", g.reasons ?? []);
+          held++;
+          continue; // a failed check never costs the next lead its turn
         }
-        const tpl = await getTemplate(job.kind, lead.category);
-        const subject = render(tpl.subject, lead, s);
-        const body = render(tpl.body, lead, s);
-        const thread =
-          job.kind === "followup"
-            ? (
-                await one<{ message_id: string }>(
-                  `select message_id from email_log where lead_id = $1 and status = 'sent' and message_id is not null order by sent_at desc limit 1`,
-                  [lead.id],
-                )
-              )?.message_id
-            : null;
-        try {
-          const r = await sendMail({ to: job.recipient_email, subject, body, leadId: lead.id, inReplyTo: thread, from: m });
-          await q(`update email_log set status = 'sent', sent_at = now(), subject = $2, body = $3, message_id = $4, sender_email = $5 where id = $1`, [
-            job.id,
-            sealText(subject),
-            sealText(body),
-            r.messageId,
-            r.sender,
-          ]);
-          if (job.kind === "initial") {
-            await q(
-              `update leads set auto_email_sent = true, contacted_at = now(), last_email_at = now(),
-                 status = case when status in ('replied','unsubscribed') then status else 'contacted' end, updated_at = now() where id = $1`,
-              [lead.id],
-            );
-          } else {
-            await q(`update leads set followups_sent = followups_sent + 1, last_email_at = now(), updated_at = now() where id = $1`, [lead.id]);
-          }
-          sent++;
-          // Warm-up: one email every `warmup_gap_min` minutes per mailbox; afterwards the daily limit spread across the day.
-          if (!manualOnly) await scheduleNextSend(Math.max(s.send_gap_min, warm.spreadMin), m.email);
-          await logRun(
-            "send",
-            true,
-            `${CATEGORY_LABEL[lead.category]} ${job.kind === "initial" ? "new-lead email" : "follow-up"} sent from ${m.email} to ${job.recipient_email} (${lead.company_name})`,
-            { lead_id: lead.id, log_id: job.id },
-          );
-        } catch (e) {
-          await q(`update email_log set status = 'failed', error = $2 where id = $1`, [job.id, (e as Error).message.slice(0, 400)]);
-          await logRun("send", false, `Sending from ${m.email} to ${job.recipient_email} failed: ${(e as Error).message}`);
+        lined++;
+        await logRun("send", true, `Sending soon from ${m.email} to ${job.recipient_email} (${g.lead.company_name}) — ${s.unsend_window_min} min to unsend`, {
+          lead_id: job.lead_id,
+          log_id: job.id,
+        });
+        // Warm-up: one email every `warmup_gap_min` minutes per mailbox; afterwards the daily limit spread across the day.
+        if (job.origin !== "manual") {
+          await scheduleNextSend(Math.max(s.send_gap_min, warm.spreadMin), m.email);
           break;
         }
-        // Spaced sending: one per mailbox per run (manual single sends can go together).
-        if (!manualOnly) break;
       }
-      if (sent) report.push(`${m.email}: ${sent} sent`);
+      const bits = [sent && `${sent} sent`, lined && `${lined} sending soon`, held && `${held} held by checks`].filter(Boolean);
+      if (bits.length) report.push(`${m.email}: ${bits.join(", ")}`);
     }
     return report.join("; ") || (offHours ? "outside US business hours — queued emails wait" : "nothing due");
   } finally {
     await release("send");
   }
+}
+
+/** Take back an email before it goes out (queued, or "Sending soon" inside the unsend window). */
+export async function unsendEmail(logId: string): Promise<{ ok: boolean; reason?: string }> {
+  const r = await q<{ lead_id: string; recipient_email: string }>(
+    `update email_log set status = 'unsent', error = 'Unsent by you before it went out' where id = $1 and status in ('queued','scheduled') returning lead_id, recipient_email`,
+    [logId],
+  );
+  if (r.length) {
+    await logRun("send", true, `Email to ${r[0].recipient_email} unsent before it went out`, { lead_id: r[0].lead_id, log_id: logId });
+    return { ok: true };
+  }
+  const cur = await one<{ status: string }>(`select status from email_log where id = $1`, [logId]);
+  if (!cur) return { ok: false, reason: "Email not found" };
+  if (cur.status === "sending") return { ok: false, reason: "It's going out this second — too late to unsend. If it reached the wrong person, use “Sent to the wrong person”." };
+  if (cur.status === "sent") return { ok: false, reason: "Already delivered. Once an email is in someone's inbox no system can pull it back — use “Sent to the wrong person” to block that address and send a short correction." };
+  return { ok: false, reason: `This email is ${cur.status}, nothing to unsend` };
+}
+
+export const CORRECTION_NOTE =
+  "Hello,\n\nMy earlier email reached you by mistake — it was meant for someone else. Please disregard it, and my apologies for the trouble. You won't receive further emails from me.";
+
+/**
+ * A delivered email went to the wrong person. Nothing can delete it from their inbox, so NEXGEN does what can be done:
+ * blocks that address for good, stops anything else queued for it, takes the contact off the lead (so the right person
+ * can be found and emailed later), and — only if you choose — sends one short "sent in error, please disregard" note.
+ */
+export async function markWrongRecipient(logId: string, sendCorrection: boolean): Promise<{ ok: boolean; reason?: string; corrected?: boolean }> {
+  const e = await one<{ lead_id: string; recipient_email: string; subject: string | null; message_id: string | null; sender_email: string | null; status: string }>(
+    `select lead_id, recipient_email, subject, message_id, sender_email, status from email_log where id = $1 and kind in ('initial','followup')`,
+    [logId],
+  );
+  if (!e) return { ok: false, reason: "Email not found" };
+  if (e.status === "queued" || e.status === "scheduled") return unsendEmail(logId);
+  if (e.status !== "sent" && e.status !== "bounced") return { ok: false, reason: `This email is ${e.status}` };
+  const addr = e.recipient_email.toLowerCase();
+  await tx(async (t) => {
+    await t.query(`insert into suppressed_emails (email, reason) values ($1, 'reached the wrong person') on conflict (email) do update set reason = excluded.reason`, [addr]);
+    await t.query(`update email_log set status = 'wrong_recipient', error = 'Reached the wrong person — address blocked' where lead_id = $1 and recipient_email = $2 and status in ('sent','bounced')`, [e.lead_id, addr]);
+    await t.query(`update email_log set status = 'cancelled', error = 'Address reached the wrong person' where recipient_email = $1 and status in ('queued','scheduled')`, [addr]);
+    await t.query(
+      `update leads set direct_email = null, email_status = null, contact_source = null, contact_confirmed_at = null, auto_email_sent = false,
+         status = case when status in ('contacted','enriched','replied') then 'enrichment_failed' else status end,
+         owner_lookup_note = 'The last address reached the wrong person — it is blocked and the right contact is needed', updated_at = now()
+       where id = $1 and lower(coalesce(direct_email, '')) = $2`,
+      [e.lead_id, addr],
+    );
+  });
+  await logRun("send", false, `${addr} marked as the wrong person — blocked from all further email`, { lead_id: e.lead_id, log_id: logId });
+  let corrected = false;
+  if (sendCorrection) {
+    const box = (await mailboxes()).find((m) => m.email.toLowerCase() === (e.sender_email ?? "").toLowerCase());
+    if (box) {
+      const s = await getSettings();
+      const orig = openText(e.subject) ?? "";
+      const subject = orig ? (/^re:/i.test(orig) ? orig : `Re: ${orig}`) : "Sent in error";
+      const body = CORRECTION_NOTE + (s.sender_name ? `\n\n${s.sender_name}` : "");
+      try {
+        const r = await sendMail({ to: addr, subject, body, leadId: e.lead_id, inReplyTo: e.message_id, from: box });
+        await q(
+          `insert into email_log (lead_id, kind, recipient_email, subject, body, status, origin, message_id, sent_at, sender_email)
+           values ($1, 'correction', $2, $3, $4, 'sent', 'manual', $5, now(), $6)`,
+          [e.lead_id, addr, sealText(subject), sealText(body), r.messageId, r.sender],
+        );
+        corrected = true;
+        await logRun("send", true, `"Sent in error" note sent to ${addr}`, { lead_id: e.lead_id });
+      } catch (err) {
+        return { ok: true, corrected: false, reason: `Address blocked, but the correction note failed: ${(err as Error).message}` };
+      }
+    }
+  }
+  return { ok: true, corrected };
 }
 
 async function noteOnce(key: string, msg: string) {
@@ -1088,8 +1205,8 @@ export async function autoQueue(): Promise<number> {
   for (const cat of CATEGORIES) {
     if (!s.categories[cat]?.auto_send || !(await templateSaved(cat))) continue;
     const rows = await q<{ id: string }>(
-      `select id from leads where category = $1 and status = 'enriched' and direct_email is not null and auto_email_sent = false
-         and not exists (select 1 from email_log e where e.lead_id = leads.id and e.kind = 'initial')
+      `select id from leads where category = $1 and status = 'enriched' and direct_email is not null and auto_email_sent = false and checks_ok
+         and not exists (select 1 from email_log e where e.lead_id = leads.id and e.kind = 'initial' and e.status not in ('held','wrong_recipient'))
        order by updated_at limit 50`,
       [cat],
     );
@@ -1097,7 +1214,7 @@ export async function autoQueue(): Promise<number> {
   }
   if (s.auto_followup_days > 0) {
     const rows = await q<{ id: string }>(
-      `select id from leads where status = 'contacted' and followups_sent = 0 and replied_at is null
+      `select id from leads where status = 'contacted' and followups_sent = 0 and replied_at is null and checks_ok
          and contacted_at < now() - make_interval(days => $1) limit 50`,
       [s.auto_followup_days],
     );
@@ -1130,6 +1247,8 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("enrich", () => enrichPending());
   await step("poll", () => pollEnrichment());
   await step("backfill", () => processBackfill(Math.max(3_000, 40_000 - (Date.now() - t0))));
+  await step("checks", () => verifyPending(8_000));
+  await step("pacer", () => buyFigures(6_000));
   await step("autoQueue", () => autoQueue());
   await step("send", () => processQueue());
   // Replies last, with a hard limit: a slow or unresponsive mail server must never hold up sending.

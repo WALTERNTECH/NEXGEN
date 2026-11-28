@@ -25,7 +25,16 @@ interface View {
     tax_min_amount: number;
     apify_feeds: string[];
     apify_daily_budget: number;
+    unsend_window_min: number;
+    pacer_monthly_budget: number;
     categories: Record<Category, { on: boolean; query: string }>;
+  };
+  pacer?: {
+    connected: boolean;
+    username: string | null;
+    spent: number;
+    error: { at: string; message: string } | null;
+    buys: { created_at: string; status: string; est_cost: number; pages: number | null; error: string | null; company_name: string | null }[];
   };
   defaults: Record<Category, string>;
   secrets: Record<string, "env" | "saved" | null>;
@@ -92,6 +101,7 @@ export default function SettingsPage() {
   const [mb, setMb] = useState({ email: "", password: "", smtp_host: "", smtp_port: "", imap_host: "", imap_port: "" });
   const [adv, setAdv] = useState(false);
   const [mbCat, setMbCat] = useState("");
+  const [pacer, setPacer] = useState({ username: "", password: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [cats, setCats] = useState<View["settings"]["categories"] | null>(null);
   const [sched, setSched] = useState({ ingest_every_min: 20, lookback_days: 2 });
@@ -385,6 +395,24 @@ export default function SettingsPage() {
                   </select>
                 </div>
                 <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
+                  <label className="small" htmlFor="unsend">
+                    Unsend window: every email waits as “Sending soon” for
+                  </label>
+                  <select
+                    id="unsend"
+                    className="input"
+                    style={{ width: 150 }}
+                    value={v.settings.unsend_window_min}
+                    onChange={(e) => run("unsend", () => api("/api/settings", { method: "PUT", json: { settings: { unsend_window_min: Number(e.target.value) } } }), "Unsend window saved")}
+                  >
+                    {[2, 5, 10, 15, 30, 60].map((x) => (
+                      <option key={x} value={x}>
+                        {x < 60 ? `${x} minutes` : "1 hour"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
                   <span className="small">Send on Saturdays and Sundays too</span>
                   <button
                     className={`switch ${v.settings.send_weekends ? "on" : ""}`}
@@ -586,6 +614,86 @@ export default function SettingsPage() {
             />
           </div>
           {v.webhook && <div className="small">BetterContact results come back to {v.webhook} (and are also polled every few minutes as a backup).</div>}
+        </div>
+      </div>
+
+      <div className="card" id="court-documents">
+        <div className="card-h">
+          <h2>Court documents — exact figures</h2>
+          <span className={`pill ${v.pacer?.connected ? "green" : "gray"}`}>{v.pacer?.connected ? "PACER connected" : "Not connected"}</span>
+        </div>
+        <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <p className="sub" style={{ margin: 0 }}>
+            No exact figures, no lead. For Courts the exact debts are in the bankruptcy schedules; for Commercial Debt lawsuits the amount is in the complaint. CourtListener only
+            has a filing&apos;s text once someone has bought it from PACER, so most new cases show no figures. With your PACER login, NEXGEN buys just that one filing for
+            leads whose contact already passed every check, reads the exact figures from it, and only then lets the lead be emailed.
+          </p>
+          <p className="small" style={{ margin: 0 }}>
+            PACER charges $0.10 a page, at most $3 a filing, and waives the bill when it&apos;s $30 or less a quarter. Your login is stored encrypted and only sent to
+            CourtListener&apos;s RECAP Fetch, which uses it once to log in to PACER and doesn&apos;t keep it. PACER accounts with two-step login switched on don&apos;t work with it,
+            and PACER makes you change the password every 180 days — update it here when you do. No account yet? Register free at pacer.uscourts.gov.
+          </p>
+          {v.pacer?.error && <div className="notice err">PACER refused the last purchase: {v.pacer.error.message}. Save your login again to retry.</div>}
+          {v.pacer?.connected ? (
+            <div className="row" style={{ gap: 10 }}>
+              <span>
+                Signed in as <b>{v.pacer.username}</b> · spent about <b>${v.pacer.spent.toFixed(2)}</b> of ${v.settings.pacer_monthly_budget} this month
+              </span>
+              <button className="btn sm danger" disabled={busy === "pacer"} onClick={() => confirm("Remove the PACER login? Court filings won't be bought any more.") && run("pacer", () => api("/api/settings", { method: "PUT", json: { pacer: null } }), "PACER login removed")}>
+                Remove login
+              </button>
+            </div>
+          ) : null}
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="pu">PACER username</label>
+              <input id="pu" className="input" autoComplete="off" value={pacer.username} onChange={(e) => setPacer({ ...pacer, username: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="pp">PACER password</label>
+              <input id="pp" className="input" type="password" autoComplete="new-password" value={pacer.password} onChange={(e) => setPacer({ ...pacer, password: e.target.value })} />
+            </div>
+          </div>
+          <div className="row" style={{ gap: 10, justifyContent: "space-between" }}>
+            <button
+              className="btn primary"
+              disabled={busy === "pacer" || !pacer.username.trim() || !pacer.password}
+              onClick={() =>
+                run("pacer", async () => {
+                  await api("/api/settings", { method: "PUT", json: { pacer } });
+                  setPacer({ username: "", password: "" });
+                }, "PACER login saved")
+              }
+            >
+              {v.pacer?.connected ? "Update PACER login" : "Save PACER login"}
+            </button>
+            <label className="row small" style={{ gap: 8 }}>
+              Monthly limit
+              <select
+                className="input"
+                style={{ width: 130 }}
+                value={v.settings.pacer_monthly_budget}
+                onChange={(e) => run("pbud", () => api("/api/settings", { method: "PUT", json: { settings: { pacer_monthly_budget: Number(e.target.value) } } }), "Monthly limit saved")}
+              >
+                {[0, 9, 25, 50, 100, 200].map((x) => (
+                  <option key={x} value={x}>
+                    {x === 0 ? "Off ($0)" : x === 9 ? "$9 (free tier)" : `$${x}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {v.pacer && v.pacer.buys.length > 0 && (
+            <div className="small">
+              Latest purchases:{" "}
+              {v.pacer.buys.map((b, i) => (
+                <span key={i}>
+                  {i ? " · " : ""}
+                  {b.company_name ?? "lead removed"} — {b.status === "failed" ? `failed (${b.error ?? "refused"})` : `${b.status}, about $${Number(b.est_cost).toFixed(2)}`}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

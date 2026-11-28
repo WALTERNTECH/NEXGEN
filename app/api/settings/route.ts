@@ -25,7 +25,11 @@ import {
   type SecretName,
   type Settings,
   type Mailbox,
+  pacerLogin,
+  savePacerLogin,
+  getSetting,
 } from "@/lib/config";
+import { pacerSpentThisMonth } from "@/lib/pacer";
 import { verifyMailbox } from "@/lib/mailer";
 import { checkDomain, currentCheck, warmupCap, sendPaused, inUsBusinessHours, sendPlans, markMailboxStart, WARMUP } from "@/lib/deliverability";
 import { q } from "@/lib/db";
@@ -78,6 +82,19 @@ async function view() {
         apify: await getSetting("apify_state"),
         apifyFeeds: Object.fromEntries(Object.entries((await import("@/lib/apify")).APIFY_FEEDS).map(([k, f]) => [k, { label: f.label, price: f.pricePerRecord, page: f.page }])),
         sba: sba ? { url: sba.url, offset: sba.offset, size: sba.size, scanned: sba.scanned, matched: sba.matched, added: sba.added, status: sba.status, finished_at: sba.finished_at ?? null } : null,
+      };
+    })(),
+    // Court documents: your PACER login (never shown back), this month's spend and the latest purchases.
+    pacer: await (async () => {
+      const p = await pacerLogin();
+      return {
+        connected: Boolean(p),
+        username: p ? p.username.replace(/^(.{2}).*$/, "$1•••") : null,
+        spent: await pacerSpentThisMonth(),
+        error: await getSetting<{ at: string; message: string }>("pacer_error"),
+        buys: await q(
+          `select b.created_at, b.status, b.est_cost, b.pages, b.error, l.company_name from pacer_buys b left join leads l on l.id = b.lead_id order by b.created_at desc limit 8`,
+        ),
       };
     })(),
     link: process.env.ACCESS_KEY ? `${appUrl()}/?key=${process.env.ACCESS_KEY}` : null,
@@ -189,7 +206,21 @@ export async function PUT(req: Request) {
     /** Assign a category to a mailbox: { category: "tax", email: "richard@…" } (email null = first mailbox). */
     route?: { category?: string; email?: string | null };
     resume_sending?: boolean;
+    pacer?: { username?: string; password?: string } | null;
   }>(req);
+  if (b.pacer !== undefined) {
+    if (b.pacer === null) {
+      await savePacerLogin(null);
+      await logRun("system", true, "PACER login removed");
+    } else {
+      const u = String(b.pacer.username ?? "").trim();
+      const pw = String(b.pacer.password ?? "");
+      if (!u || !pw) return bad("Enter your PACER username and password");
+      await savePacerLogin({ username: u, password: pw });
+      await setSetting("pacer_error", null);
+      await logRun("system", true, "PACER login saved — court filings with exact figures can now be bought within your monthly budget");
+    }
+  }
   if (b.resume_sending) {
     await setSetting("send_paused", null);
     await logRun("send", true, "Sending resumed");

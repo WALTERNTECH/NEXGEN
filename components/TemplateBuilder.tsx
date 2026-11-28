@@ -81,7 +81,16 @@ export function TemplateBuilder({ category, compact = false }: { category: Categ
       id: "sample",
       category,
       ...(category === "court"
-        ? { source: "courtlistener", distress_type: "Chapter 11", court_name: "United States Bankruptcy Court, S.D. Florida", creditor_summary: null }
+        ? {
+            source: "courtlistener",
+            distress_type: "Chapter 11 — Subchapter V",
+            court_name: "United States Bankruptcy Court, S.D. Florida",
+            creditor_summary: null,
+            secured_debt: 30000,
+            unsecured_debt: 20000,
+            trustee: "Trustee Sample",
+            judge: "Judge Sample",
+          }
         : category === "debt"
           ? { source: "courtlistener", court_name: "District Court, S.D. Florida", creditor_summary: "Sample Capital Funding LLC" }
           : {}),

@@ -53,6 +53,27 @@ export interface Lead {
   owner_lookup_at?: string | null;
   case_summary?: string | null;
   case_notes?: { date: string | null; no: string | null; text: string }[] | null;
+  checks_ok?: boolean;
+  checks_at?: string | null;
+  checks_failed?: string[] | null;
+  contact_confirmed_at?: string | null;
+  checks?: CheckResult | null;
+}
+
+export interface Check {
+  id: string;
+  group: "contact" | "case" | "figures";
+  label: string;
+  ok: boolean;
+  detail?: string;
+  confirmable?: boolean;
+}
+export interface CheckResult {
+  ok: boolean;
+  figures: boolean;
+  checks: Check[];
+  failed: string[];
+  at: string;
 }
 
 export const CAT_LABEL: Record<Category, string> = { court: "Courts", tax: "Tax Debt", debt: "Commercial Debt" };
@@ -128,6 +149,7 @@ export function contactState(l: Lead): { label: string; tone: Tone } {
   if (l.status === "unsubscribed") return { label: "Unsubscribed", tone: "red" };
   if (l.status === "replied" || l.replied_at) return { label: l.unread_replies ? "Replied · unread" : "Replied", tone: "violet" };
   if (l.queued === "sending") return { label: "Sending…", tone: "amber" };
+  if (l.queued === "scheduled") return { label: "Sending soon · can unsend", tone: "amber" };
   if (l.queued) return { label: l.auto_email_sent ? "Follow-up queued" : "Email queued", tone: "amber" };
   if (l.auto_email_sent)
     return { label: l.followups_sent ? `Contacted · ${l.followups_sent} follow-up${l.followups_sent > 1 ? "s" : ""}` : "Contacted", tone: "green" };
@@ -136,7 +158,8 @@ export function contactState(l: Lead): { label: string; tone: Tone } {
   if (l.status === "not_enriched_backfill") return { label: "Backfill · not enriched", tone: "gray" };
   if (l.status === "enrichment_failed") return { label: l.founder_full_name ? "No contact found" : "Owner unknown", tone: "gray" };
   if (l.status === "discovered") return { label: "Finding contact…", tone: "blue" };
-  return { label: "Not contacted", tone: "gray" };
+  if (l.checks_at && l.checks_ok === false) return { label: "Held by checks", tone: "red" };
+  return { label: l.checks_ok ? "Checked · ready" : "Not contacted", tone: l.checks_ok ? "green" : "gray" };
 }
 
 export async function api<T = unknown>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {

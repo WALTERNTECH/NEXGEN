@@ -27,6 +27,8 @@ export interface CaseDetails extends CaseFigures {
   notes: { date: string | null; no: string | null; text: string }[];
   entries: ClEntry[];
   signer: { name: string; title: string | null; source: string } | null;
+  /** The filing that holds the exact figures but isn't public yet (it can be bought from PACER). */
+  wanted: { id: number; no: string | null; pages: number | null; title: string } | null;
 }
 
 const AMT = String.raw`\$\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?|[0-9]+(?:\.[0-9]{2})?)`;
@@ -236,6 +238,19 @@ export async function caseDetails(category: Category, d: ClDocket, needSigner = 
 
   if (!f.total && texts.length) await aiFigures(category, texts, f);
 
+  // Exact figures still missing: name the one filing that has them (Courts: the summary of schedules; lawsuits: the complaint).
+  let wanted: CaseDetails["wanted"] = null;
+  if (!f.total) {
+    const locked = entries.filter((e) => !e.is_available && e.id);
+    const text = (e: ClEntry) => `${e.description ?? ""} ${e.short_description ?? ""}`;
+    const pickLocked = (re: RegExp) => locked.find((e) => re.test(text(e)));
+    const w =
+      category === "court"
+        ? (pickLocked(/summary of (?:your )?assets and liabilities|206\s*sum|106\s*sum/i) ?? pickLocked(SCHEDULE_DOC))
+        : pickLocked(/\bcomplaint\b/i);
+    if (w) wanted = { id: w.id!, no: w.document_number ? String(w.document_number) : null, pages: w.page_count ?? null, title: text(w).replace(/\s+/g, " ").trim().slice(0, 140) };
+  }
+
   const notes = entries
     .slice()
     .sort((a, b) => String(b.entry_date_filed ?? "").localeCompare(String(a.entry_date_filed ?? "")))
@@ -252,6 +267,7 @@ export async function caseDetails(category: Category, d: ClDocket, needSigner = 
     notes,
     entries,
     signer,
+    wanted,
   };
 }
 

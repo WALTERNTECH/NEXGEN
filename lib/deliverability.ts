@@ -143,7 +143,7 @@ export async function warmupCap(
 export async function sentLast24h(email: string): Promise<{ today: number; last: string | null }> {
   const r = await one<{ today: number; last: string | null }>(
     `select count(*) filter (where e.sent_at > now() - interval '24 hours' and coalesce(l.source, '') <> 'test') as today, max(e.sent_at) as last
-     from email_log e left join leads l on l.id = e.lead_id where e.status = 'sent' and e.sender_email = $1`,
+     from email_log e left join leads l on l.id = e.lead_id where e.status in ('sent','wrong_recipient') and e.kind in ('initial','followup') and e.sender_email = $1`,
     [email.toLowerCase()],
   );
   return { today: Number(r?.today ?? 0), last: r?.last ?? null };
