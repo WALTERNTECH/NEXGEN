@@ -125,6 +125,33 @@ export function emailMatchesOwner(email: string, first: string | null | undefine
   return { ok: false, how: "the address doesn't carry the owner's name" };
 }
 
+/**
+ * Is this person the one who decides — not a salesperson or an outside agent?
+ *  - owner, CEO, president, founder, principal, managing member/partner, chairman: yes
+ *  - the registered agent / registered contact from a state registry: only when their own address is at the company
+ *    (then they work there — small LLCs usually list the owner); an outside agent service or lawyer has no such address
+ *  - vice presidents, COO/CFO, directors, managers, officers, sales: no
+ */
+export function decisionMaker(
+  title: string | null | undefined,
+  ctx: { individual?: boolean | null; ownAddressAtCompany: boolean },
+): { ok: boolean; detail: string } {
+  if (ctx.individual) return { ok: true, detail: "the debtor is the person themself" };
+  const raw = (title ?? "").trim();
+  const t = raw.replace(/\s*\(.*?\)\s*/g, " ").toLowerCase().trim();
+  if (!t) return { ok: false, detail: "no title on record — can't tell if they decide" };
+  const vice = /vice[\s-]*president|\bvp\b|\bsvp\b|\bevp\b/.test(t);
+  const top =
+    /(^|[^a-z])(owner|ceo|chief executive|founder|co-?founder|principal|managing member|managing partner|managing director|sole member|member|partner|proprietor|chairman|chairwoman|chair)([^a-z]|$)/.test(t) ||
+    (/president/.test(t) && !vice);
+  if (top && !(vice && !/(ceo|chief executive|owner|founder)/.test(t))) return { ok: true, detail: raw };
+  if (/registered (agent|contact)|agent for service/.test(t))
+    return ctx.ownAddressAtCompany
+      ? { ok: true, detail: `${raw} — with their own address at the company, so they work there` }
+      : { ok: false, detail: `${raw} — may be an outside agent service, not the owner` };
+  return { ok: false, detail: `${raw} — not the owner, CEO or president` };
+}
+
 /** Does the company's mail server exist? Remembered for a week. */
 export async function domainReceivesMail(domain: string): Promise<boolean | null> {
   const d = domain.toLowerCase();
@@ -202,6 +229,9 @@ export function runChecks(l: CheckLead, ctx: { mx: boolean | null; blocked: stri
     add("contact", "owner", "Owner is a named person, not the company", isPerson, isPerson ? fullName : "no owner name on record");
     const m = email ? emailMatchesOwner(email, l.founder_first_name, l.founder_last_name) : { ok: false, how: "" };
     add("contact", "match", "Address is the owner's (or the company's main inbox)", m.ok || confirmed, m.ok ? m.how : confirmed ? "confirmed by you" : m.how, !m.ok);
+    const personal = Boolean(email) && m.ok && m.how !== "the company's main inbox" && emailFitsCompany(email, l);
+    const dm = decisionMaker(l.founder_title as string | null, { individual: l.is_individual, ownAddressAtCompany: personal });
+    add("contact", "decider", "Person is the decision maker (owner, CEO, president…)", dm.ok || confirmed, dm.ok ? dm.detail : confirmed ? "confirmed by you" : dm.detail, !dm.ok);
   }
   add("contact", "clear", "Not unsubscribed, bounced or blocked", !ctx.blocked, ctx.blocked ?? undefined);
 

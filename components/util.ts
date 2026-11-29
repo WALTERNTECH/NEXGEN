@@ -86,10 +86,13 @@ export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) 
   return Boolean(l.direct_mobile) && !["landline", "voip", "tollfree", "invalid"].includes(String(l.phone_line_type ?? "").toLowerCase());
 }
 /** Short tag beside a number in the list: whose number it is and what kind of line. */
-export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match">) {
+export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match" | "checks_failed">) {
   if (!l.direct_mobile) return null;
   const t = String(l.phone_line_type ?? "").toLowerCase();
   const own = l.phone_owner_match === "CONFIRMED";
+  // Confirmed as this contact's own number — but the contact isn't shown to be the one who decides.
+  if (own && (l.checks_failed ?? []).some((x) => /decision maker/i.test(x)))
+    return { text: "Theirs · not the decider", tone: "amber", title: "The contact's own number, but they aren't shown to be the owner/CEO (e.g. a VP or an outside agent)." };
   if (t === "invalid") return { text: "Invalid", tone: "red", title: "Not a valid number" };
   if (own && t === "mobile") return { text: "✓ Owner", tone: "green", title: "The owner's own mobile — confirmed as theirs. Can be on WhatsApp." };
   if (own) return { text: t === "landline" ? "✓ Owner · landline" : "✓ Owner", tone: "green", title: "Confirmed as the owner's own number. Not a mobile, so call only." };
