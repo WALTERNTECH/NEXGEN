@@ -5,6 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash } from "./icons";
+import { canWhatsApp, phoneLabel } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 /** Update C: Send / Preview email, Call direct, WhatsApp, Open full case details. */
@@ -35,8 +36,8 @@ export function ContactButtons({ l }: { l: Lead }) {
         <IPhone />
       </a>
       <a
-        className={`act wa ${l.direct_mobile ? "" : "off"}`}
-        href={l.direct_mobile ? `https://wa.me/${waNumber(l.direct_mobile)}` : undefined}
+        className={`act wa ${canWhatsApp(l) ? "" : "off"}`}
+        href={canWhatsApp(l) ? `https://wa.me/${waNumber(l.direct_mobile!)}` : undefined}
         target="_blank"
         rel="noreferrer"
         title="WhatsApp"
@@ -68,19 +69,22 @@ function Money({ l }: { l: Lead }) {
 
 function Phone({ l }: { l: Lead }) {
   if (!l.direct_mobile) return null;
+  const tag = phoneLabel(l);
+  const wa = canWhatsApp(l);
   return (
     <div className="contact-line">
       <a
-        href={`https://wa.me/${waNumber(l.direct_mobile)}`}
-        target="_blank"
+        href={wa ? `https://wa.me/${waNumber(l.direct_mobile)}` : telHref(l.direct_mobile)}
+        target={wa ? "_blank" : undefined}
         rel="noreferrer"
         onClick={(e) => e.stopPropagation()}
-        title="Open in WhatsApp"
-        style={{ color: "#128c4b", fontWeight: 500 }}
+        title={wa ? "Open in WhatsApp" : "Call"}
+        style={{ color: wa ? "#128c4b" : undefined, fontWeight: 500 }}
         className="num"
       >
         {prettyPhone(l.direct_mobile)}
       </a>
+      {tag && <span className={`pill ${tag.tone}`} style={{ marginLeft: 6 }}>{tag.text.split(" — ")[0]}</span>}
     </div>
   );
 }

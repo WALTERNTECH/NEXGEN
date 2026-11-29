@@ -266,6 +266,17 @@ create unique index if not exists pacer_buys_doc_once on pacer_buys (recap_docum
 alter table mx_cache enable row level security;
 alter table pacer_buys enable row level security;
 
+-- Phones (lib/phones.ts): where the number came from, mobile / landline / VoIP, and whether it's confirmed as the owner's.
+alter table leads add column if not exists phone_line_type text;
+alter table leads add column if not exists phone_owner_match text;
+alter table leads add column if not exists phone_source text;
+alter table leads add column if not exists phone_job text;
+alter table leads add column if not exists phone_requested_at timestamptz;
+alter table leads add column if not exists phone_polled_at timestamptz;
+alter table leads add column if not exists phone_checked_at timestamptz;
+alter table leads add column if not exists phone_note text;
+create index if not exists leads_phone_job_idx on leads (phone_job) where phone_job is not null;
+
 -- Inbox or spam: test emails to your own seed inboxes, and which folder each one landed in.
 create table if not exists placement_tests (
   id uuid primary key default gen_random_uuid(),

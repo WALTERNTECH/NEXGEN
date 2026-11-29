@@ -38,6 +38,7 @@ import { currentCheck, warmupCap, inUsBusinessHours, nextSendAllowed, scheduleNe
 import { notify } from "./push";
 import { buyFigures } from "./pacer";
 import { sendPlacementTests, checkPlacement } from "./placement";
+import { findPhones, checkLineTypes } from "./phones";
 import { logRun } from "./runs";
 
 const MAX_NEW_PER_CATEGORY = 40;
@@ -1250,6 +1251,8 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("backfill", () => processBackfill(Math.max(3_000, 40_000 - (Date.now() - t0))));
   await step("checks", () => verifyPending(8_000));
   await step("pacer", () => buyFigures(6_000));
+  await step("phones", () => findPhones(8_000));
+  await step("line types", () => checkLineTypes(5));
   await step("autoQueue", () => autoQueue());
   await step("send", () => processQueue());
   // Inbox or spam: test emails to your seed inboxes, then which folder they landed in.

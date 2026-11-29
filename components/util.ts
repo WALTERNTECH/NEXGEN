@@ -54,6 +54,11 @@ export interface Lead {
   case_summary?: string | null;
   case_notes?: { date: string | null; no: string | null; text: string }[] | null;
   checks_ok?: boolean;
+  phone_line_type?: string | null;
+  phone_owner_match?: string | null;
+  phone_source?: string | null;
+  phone_note?: string | null;
+  phone_searching?: boolean;
   checks_at?: string | null;
   checks_failed?: string[] | null;
   contact_confirmed_at?: string | null;
@@ -74,6 +79,21 @@ export interface CheckResult {
   checks: Check[];
   failed: string[];
   at: string;
+}
+
+/** Only a mobile can be on WhatsApp. Unknown line type: allowed, but labelled as unchecked. */
+export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) {
+  return Boolean(l.direct_mobile) && !["landline", "voip", "tollfree", "invalid"].includes(String(l.phone_line_type ?? "").toLowerCase());
+}
+export function phoneLabel(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match">) {
+  if (!l.direct_mobile) return null;
+  const t = String(l.phone_line_type ?? "").toLowerCase();
+  const own = l.phone_owner_match === "CONFIRMED" ? " · confirmed as the owner's" : "";
+  if (t === "mobile") return { text: "Mobile — can be on WhatsApp" + own, tone: "green" };
+  if (t === "landline") return { text: "Landline — call only" + own, tone: "gray" };
+  if (t === "voip") return { text: "VoIP line — call only" + own, tone: "gray" };
+  if (t === "invalid") return { text: "Not a valid number", tone: "red" };
+  return { text: "Line type not checked yet" + own, tone: "amber" };
 }
 
 export const CAT_LABEL: Record<Category, string> = { court: "Courts", tax: "Tax Debt", debt: "Commercial Debt" };

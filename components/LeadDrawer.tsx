@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { ChecksCard, EmailActions } from "./Checks";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
+import { canWhatsApp, phoneLabel } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 interface EmailRow {
@@ -179,8 +180,8 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
               Call
             </a>
             <a
-              className={`bigact ${l.direct_mobile ? "" : "off"}`}
-              href={l.direct_mobile ? `https://wa.me/${waNumber(l.direct_mobile)}` : undefined}
+              className={`bigact ${canWhatsApp(l) ? "" : "off"}`}
+              href={canWhatsApp(l) ? `https://wa.me/${waNumber(l.direct_mobile!)}` : undefined}
               target="_blank"
               rel="noreferrer"
             >
@@ -222,6 +223,11 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
                     {l.direct_mobile ? (
                       <a href={`https://wa.me/${waNumber(l.direct_mobile)}`} target="_blank" rel="noreferrer" style={{ color: "#128c4b" }}>
                         {prettyPhone(l.direct_mobile)}
+                        {phoneLabel(l) && (
+                          <span className={`pill ${phoneLabel(l)!.tone}`} style={{ marginLeft: 6 }}>
+                            {phoneLabel(l)!.text}
+                          </span>
+                        )}
                       </a>
                     ) : (
                       "—"
