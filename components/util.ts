@@ -85,10 +85,21 @@ export interface CheckResult {
 export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) {
   return Boolean(l.direct_mobile) && !["landline", "voip", "tollfree", "invalid"].includes(String(l.phone_line_type ?? "").toLowerCase());
 }
+/** Short tag beside a number in the list: whose number it is and what kind of line. */
+export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match">) {
+  if (!l.direct_mobile) return null;
+  const t = String(l.phone_line_type ?? "").toLowerCase();
+  const own = l.phone_owner_match === "CONFIRMED";
+  if (t === "invalid") return { text: "Invalid", tone: "red", title: "Not a valid number" };
+  if (own && t === "mobile") return { text: "Owner · mobile", tone: "green", title: "The owner's own mobile — confirmed as theirs. Can be on WhatsApp." };
+  if (own) return { text: `Owner · ${t || "line"}`, tone: "green", title: "Confirmed as the owner's own number. Not a mobile, so call only." };
+  return { text: "Not confirmed", tone: "amber", title: "This number isn't confirmed as the owner's — it may be a company or sales line." };
+}
+
 export function phoneLabel(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match">) {
   if (!l.direct_mobile) return null;
   const t = String(l.phone_line_type ?? "").toLowerCase();
-  const own = l.phone_owner_match === "CONFIRMED" ? " · confirmed as the owner's" : "";
+  const own = l.phone_owner_match === "CONFIRMED" ? " · confirmed as the owner's own number" : " · not confirmed as the owner's";
   if (t === "mobile") return { text: "Mobile — can be on WhatsApp" + own, tone: "green" };
   if (t === "landline") return { text: "Landline — call only" + own, tone: "gray" };
   if (t === "voip") return { text: "VoIP line — call only" + own, tone: "gray" };

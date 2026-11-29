@@ -459,3 +459,13 @@ h2 { font-weight: 650; color: var(--ink); }
 
 /* ---- Inbox or spam ---- */
 .placement-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+
+/* ---- Contact column: one clean line for the email, one for the phone ---- */
+.table td.contact-cell { width: 300px; min-width: 300px; max-width: 300px; }
+.cl { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 13px; white-space: nowrap; min-width: 0; }
+.cl + .cl { margin-top: 4px; }
+.cl > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--ink-3); }
+.cl-v { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--ink); font-weight: 500; }
+a.cl-v:hover { color: var(--blue); text-decoration: underline; }
+.cl .pill { flex-shrink: 0; font-size: 11px; padding: 2px 8px; }
+.lead-card .cl { max-width: 100%; }

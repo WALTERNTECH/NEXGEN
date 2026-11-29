@@ -5,7 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash } from "./icons";
-import { canWhatsApp, phoneLabel } from "./util";
+import { canWhatsApp, phoneTag } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 /** Update C: Send / Preview email, Call direct, WhatsApp, Open full case details. */
@@ -67,33 +67,41 @@ function Money({ l }: { l: Lead }) {
   );
 }
 
+/** One line: phone icon, the number (never broken across lines), and whose number it is. */
 function Phone({ l }: { l: Lead }) {
   if (!l.direct_mobile) return null;
-  const tag = phoneLabel(l);
+  const tag = phoneTag(l);
   const wa = canWhatsApp(l);
   return (
-    <div className="contact-line">
+    <div className="cl">
+      <IPhone />
       <a
+        className="cl-v num"
         href={wa ? `https://wa.me/${waNumber(l.direct_mobile)}` : telHref(l.direct_mobile)}
         target={wa ? "_blank" : undefined}
         rel="noreferrer"
         onClick={(e) => e.stopPropagation()}
         title={wa ? "Open in WhatsApp" : "Call"}
-        style={{ color: wa ? "#128c4b" : undefined, fontWeight: 500 }}
-        className="num"
+        style={{ color: wa ? "#128c4b" : undefined }}
       >
         {prettyPhone(l.direct_mobile)}
       </a>
-      {tag && <span className={`pill ${tag.tone}`} style={{ marginLeft: 6 }}>{tag.text.split(" — ")[0]}</span>}
+      {tag && (
+        <span className={`pill ${tag.tone}`} title={tag.title}>
+          {tag.text}
+        </span>
+      )}
     </div>
   );
 }
 
+/** One line: mail icon and the address (shortened with … if long; the full address shows on hover). */
 function Email({ l }: { l: Lead }) {
   if (!l.direct_email) return null;
   return (
-    <div className="contact-line" style={{ overflowWrap: "anywhere" }}>
-      <a href={`mailto:${l.direct_email}`} onClick={(e) => e.stopPropagation()}>
+    <div className="cl">
+      <IMail />
+      <a className="cl-v" href={`mailto:${l.direct_email}`} title={l.direct_email} onClick={(e) => e.stopPropagation()}>
         {l.direct_email}
       </a>
     </div>
@@ -273,7 +281,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     {l.founder_full_name ?? <span className="muted">Unknown</span>}
                     {l.founder_title && <div className="small">{l.founder_title}</div>}
                   </td>
-                  <td style={{ maxWidth: 230 }}>
+                  <td className="contact-cell">
                     <Email l={l} />
                     <Phone l={l} />
                     {!l.direct_email && !l.direct_mobile && <span className="muted">—</span>}

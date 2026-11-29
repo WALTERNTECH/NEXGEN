@@ -49,10 +49,13 @@ interface FeItem {
   contact_info?: { most_probable_phone?: FePhone | null; phones?: FePhone[] };
 }
 
-/** The best number for this person: a mobile that's theirs, else any active number that isn't someone else's. */
+/**
+ * The owner's own number — only one FullEnrich confirms belongs to this person (ownership CONFIRMED), so it's the
+ * decision maker's line, never a company switchboard or a sales desk from a website. A mobile is preferred.
+ */
 function bestPhone(item: FeItem): FePhone | null {
   const list = [item.contact_info?.most_probable_phone, ...(item.contact_info?.phones ?? [])].filter(Boolean) as FePhone[];
-  const usable = list.filter((p) => p.ownership_match !== "MISMATCH" && p.line_status !== "INACTIVE");
+  const usable = list.filter((p) => p.ownership_match === "CONFIRMED" && p.line_status !== "INACTIVE");
   const score = (p: FePhone) => (p.line_type === "MOBILE" ? 0 : 2) + (p.ownership_match === "CONFIRMED" ? 0 : 1);
   return usable.sort((a, b) => score(a) - score(b))[0] ?? null;
 }
@@ -93,7 +96,11 @@ export async function findPhones(budgetMs = 8_000): Promise<string> {
       if (!id) continue;
       const p = bestPhone(item);
       if (!p) {
-        await q(`update leads set phone_job = null, phone_note = 'FullEnrich found no number for this owner', phone_checked_at = now() where id = $1`, [id]);
+        const any = (item.contact_info?.phones ?? []).length > 0 || Boolean(item.contact_info?.most_probable_phone);
+        await q(`update leads set phone_job = null, phone_note = $2, phone_checked_at = now() where id = $1`, [
+          id,
+          any ? "FullEnrich found numbers, but none confirmed as the owner's own — not saved" : "FullEnrich found no number for this owner",
+        ]);
         continue;
       }
       await q(
