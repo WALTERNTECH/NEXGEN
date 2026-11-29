@@ -26,6 +26,8 @@ export interface Proof {
   record: ProofPart;
   site: ProofPart | null; // null: no website involved (e.g. no email yet)
   person: ProofPart;
+  /** The person is shown by an outside source to be the OWNER (owner, CEO, president, founder, managing member). */
+  owner?: ProofPart;
   /** Something couldn't be checked yet (Google paused, CourtListener busy, list not re-read): tried again shortly. */
   retry?: boolean;
 }
@@ -288,6 +290,66 @@ async function personProof(l: L, site: ProofPart | null, pages: Page[]): Promise
   };
 }
 
+// ---------- the owner ----------
+
+/** Titles that mean the person owns or runs the company. "Vice president", "assistant to the president" etc. don't count. */
+const OWNER_WORDS = /(?<!vice |assistant |assistant to the |executive assistant to the |senior vice |associate )\b(owner|co owner|founder|co founder|ceo|chief executive|president|managing member|managing partner|proprietor|principal owner|sole member)\b/;
+const isOwnerTitle = (t: string) => OWNER_WORDS.test(` ${norm(t)} `) && !/registered (agent|contact)/i.test(t);
+
+/** Does the page put an owner title right next to this person's name ("Sean Minter, CEO of …", "Founder & CEO Sean Minter")? */
+function ownerOnPage(text: string, first?: string | null, last?: string | null): string | null {
+  const f = norm(first ?? "").split(" ")[0];
+  const l = norm(last ?? "").split(" ").pop();
+  if (!f || !l) return null;
+  const firsts = [f, ...(NICK[f] ?? [])];
+  const toks = text.split(" ");
+  for (let i = 0; i < toks.length; i++) {
+    if (!firsts.includes(toks[i])) continue;
+    // first [middle-initial/middle-name] last
+    const j = toks[i + 1] === l ? i + 1 : toks[i + 2] === l ? i + 2 : -1;
+    if (j < 0) continue;
+    const before = toks.slice(Math.max(0, i - 4), i).join(" ");
+    const after = toks.slice(j + 1, j + 7).join(" ");
+    const m = OWNER_WORDS.exec(` ${before} `) ?? OWNER_WORDS.exec(` ${after} `);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+async function ownerProof(l: L, site: ProofPart | null, pages: Page[], canSearch: boolean): Promise<ProofPart & { retry?: boolean }> {
+  const name = (l.founder_full_name ?? "").trim();
+  if (!name || !l.founder_last_name) return { ok: false, detail: "no person on record" };
+  const title = String(l.founder_title ?? "");
+  const src = String(l.founder_source ?? "");
+  if (l.is_individual) return { ok: true, detail: `the record names ${name} personally as the one who owes — it's their own business` };
+  // An official record lists them with an owner's title.
+  if (OFFICIAL.test(src) && isOwnerTitle(title)) return { ok: true, detail: `the ${src} lists ${name} as ${title.replace(/\s*\(.*\)/, "")}` };
+  // The company's own (proven) website puts an owner title beside their name.
+  if (site?.ok)
+    for (const p of pages) {
+      const t = ownerOnPage(p.text, l.founder_first_name, l.founder_last_name);
+      if (t) return { ok: true, detail: `the company's own website calls ${name} its ${t} (${p.url.replace(/^https?:\/\//, "")})`, url: p.url };
+    }
+  // Their own LinkedIn headline: owner title + this company.
+  if (canSearch) {
+    const company = (l.is_individual ? l.dba : l.company_name) ?? l.company_name;
+    const phrase = namePhrase(company);
+    const r = phrase ? await serper(`"${name}" "${phrase}" site:linkedin.com/in`).catch(() => null) : null;
+    for (const o of r?.organic ?? []) {
+      if (!/linkedin\.com\/in\//i.test(o.link)) continue;
+      const head = norm(o.title.replace(/\|\s*linkedin.*$/i, ""));
+      if (namesPerson(head, l.founder_first_name, l.founder_last_name) && has(head, phrase) && OWNER_WORDS.test(` ${head} `))
+        return { ok: true, detail: `their own LinkedIn headline: ${o.title.replace(/\s*\|\s*LinkedIn.*$/i, "")}`, url: o.link };
+    }
+  }
+  const why = /registered (agent|contact)/i.test(title)
+    ? `${name} is only the registered ${/agent/i.test(title) ? "agent" : "contact"} — no record, company page or LinkedIn shows they own it`
+    : title && !isOwnerTitle(title)
+      ? `${name} is "${title}" — not the owner`
+      : `${name}'s title "${title || "owner"}" comes only from ${src || "an unchecked source"} — no record, company page or LinkedIn confirms they own it`;
+  return { ok: false, detail: why + (canSearch ? "" : " (LinkedIn is checked once Google searches resume)"), ...(canSearch ? {} : { retry: true }) };
+}
+
 // ---------- the record ----------
 
 async function recordProof(l: L): Promise<ProofPart> {
@@ -338,9 +400,14 @@ export async function proveLead(l: L): Promise<Proof> {
     site = await siteProof({ ...l, company_domain: domain }, pages);
   }
   const { retry: personRetry, ...person } = await personProof(l, site, pages);
+  const paused = await getSetting<string>("serper_paused_until");
+  const canSearch = Boolean(await secret("SERPER_API_KEY")) && !(paused && Date.parse(paused) > Date.now());
+  const { retry: ownerRetry, ...owner } = person.ok
+    ? await ownerProof(l, site, pages, canSearch)
+    : { ok: false, detail: "not proven to work at the company, so not proven to own it" };
   const recordRetry = Boolean((record as ProofPart & { retry?: boolean }).retry);
   delete (record as ProofPart & { retry?: boolean }).retry;
-  return { key: proofKey(l), at: new Date().toISOString(), record, site, person, ...(personRetry || recordRetry ? { retry: true } : {}) };
+  return { key: proofKey(l), at: new Date().toISOString(), record, site, person, owner, ...(personRetry || recordRetry || ownerRetry ? { retry: true } : {}) };
 }
 
 /** Prove the leads that have a contact and no current proof. Re-done on any change and every 30 days. */
@@ -348,8 +415,8 @@ export async function provePending(budgetMs = 20_000): Promise<string> {
   const t0 = Date.now();
   const rows = await q<L & { proof: Proof | null; proof_at: string | null }>(
     `select * from leads where direct_email is not null and coalesce(source,'') <> 'test'
-       and (proof is null or proof_at < now() - interval '30 days' or (proof->>'retry' = 'true' and proof_at < now() - interval '15 minutes') or ((proof->'record'->>'ok')::boolean is not true and proof_at < now() - interval '6 hours'))
-     order by (proof is null) desc, auto_email_sent desc, proof_at asc nulls first limit 12`,
+       and (proof is null or proof->'owner' is null or proof_at < now() - interval '30 days' or (proof->>'retry' = 'true' and proof_at < now() - interval '15 minutes') or ((proof->'record'->>'ok')::boolean is not true and proof_at < now() - interval '6 hours'))
+     order by (proof is null or proof->'owner' is null) desc, auto_email_sent desc, proof_at asc nulls first limit 12`,
   );
   const changed = await q<L & { proof: Proof | null }>(`select * from leads where direct_email is not null and proof is not null limit 400`);
   const stale = changed.filter((r) => r.proof?.key !== proofKey(r));

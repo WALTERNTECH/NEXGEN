@@ -143,7 +143,7 @@ export async function findPhones(budgetMs = 8_000): Promise<string> {
   const take = Math.max(1, Math.min(5, Math.floor(free / 10)));
   const leads = await q<{ id: string; founder_first_name: string; founder_last_name: string; company_domain: string | null; company_name: string; linkedin_url: string | null }>(
     `select id, founder_first_name, founder_last_name, company_domain, company_name, linkedin_url from leads
-     where checks_ok and direct_mobile is null and phone_job is null and phone_checked_at is null
+     where checks_ok and coalesce((proof->'owner'->>'ok')::boolean, false) and direct_mobile is null and phone_job is null and phone_checked_at is null
        and founder_first_name is not null and founder_last_name is not null and status <> 'unsubscribed'
      order by auto_email_sent desc, contacted_at asc nulls last, updated_at desc limit $1`,
     [take],
