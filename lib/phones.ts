@@ -90,11 +90,18 @@ export async function findPhones(budgetMs = 8_000): Promise<string> {
       continue;
     }
     if (st !== "FINISHED" && st !== "CANCELED") continue;
+    const after = await fullEnrichCredits();
+    const ranOut = after !== null && after < 10;
     let found = 0;
     for (const item of r.body.data ?? []) {
       const id = item.custom?.lead_id;
       if (!id) continue;
       const p = bestPhone(item);
+      if (!p && ranOut) {
+        // Credits ran out during this batch, so an empty answer proves nothing: try this owner again after a top-up.
+        await q(`update leads set phone_job = null, phone_requested_at = null, phone_note = 'Will be searched again when credits are topped up' where id = $1`, [id]);
+        continue;
+      }
       if (!p) {
         const any = (item.contact_info?.phones ?? []).length > 0 || Boolean(item.contact_info?.most_probable_phone);
         await q(`update leads set phone_job = null, phone_note = $2, phone_checked_at = now() where id = $1`, [
@@ -130,7 +137,10 @@ export async function findPhones(budgetMs = 8_000): Promise<string> {
     await setSetting("fe_paused", { at: new Date().toISOString(), reason: `FullEnrich has ${bal} credits left (a mobile costs about 10)` });
     return out.join("; ") || "paused — FullEnrich credits";
   }
-  const take = Math.max(1, Math.min(5, Math.floor(bal / 10)));
+  const running = Number(pending?.n ?? 0);
+  const free = bal - running * 10;
+  if (free < 10) return out.join("; ") || "waiting — credits are reserved for the searches still running";
+  const take = Math.max(1, Math.min(5, Math.floor(free / 10)));
   const leads = await q<{ id: string; founder_first_name: string; founder_last_name: string; company_domain: string | null; company_name: string; linkedin_url: string | null }>(
     `select id, founder_first_name, founder_last_name, company_domain, company_name, linkedin_url from leads
      where checks_ok and direct_mobile is null and phone_job is null and phone_checked_at is null
