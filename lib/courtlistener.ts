@@ -172,6 +172,16 @@ function fitsCategory(category: Category, d: ClDocket) {
   return !bk;
 }
 
+/** The docket itself, straight from CourtListener — used to prove a lead's case exists as recorded. null = not found. */
+export async function docketInfo(id: number): Promise<{ docket_number: string; court_id: string; case_name: string; date_filed: string | null } | null> {
+  try {
+    return (await clFetch(`${BASE}/dockets/${id}/?fields=docket_number,court_id,case_name,date_filed`)) as { docket_number: string; court_id: string; case_name: string; date_filed: string | null };
+  } catch (e) {
+    if (/CourtListener 404/.test((e as Error).message)) return null;
+    throw e;
+  }
+}
+
 /** Every public docket entry (first page, oldest first) — used for signer names, case notes and documents to read. */
 export async function docketEntries(docketId: number): Promise<ClEntry[]> {
   const params = new URLSearchParams({ type: "rd", q: `docket_id:${docketId}`, order_by: "entry_date_filed asc" });

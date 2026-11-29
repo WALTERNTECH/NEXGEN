@@ -72,6 +72,7 @@ export interface Check {
   ok: boolean;
   detail?: string;
   confirmable?: boolean;
+  url?: string;
 }
 export interface CheckResult {
   ok: boolean;

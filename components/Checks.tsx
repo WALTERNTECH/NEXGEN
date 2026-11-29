@@ -56,7 +56,19 @@ export function ChecksCard({
                 <span className="chk-i">{c.ok ? <ICheck /> : <IX />}</span>
                 <span className="chk-l">
                   {c.label}
-                  {c.detail && <small>{c.detail}</small>}
+                  {c.detail && (
+                    <small>
+                      {c.detail}
+                      {c.url && (
+                        <>
+                          {" "}
+                          <a href={c.url} target="_blank" rel="noreferrer">
+                            see source
+                          </a>
+                        </>
+                      )}
+                    </small>
+                  )}
                 </span>
               </div>
             ))}

@@ -27,6 +27,7 @@ import { hunterEmailFinder, hunterDomainSearch } from "./sources";
 import { findOwner, findWebsite, baseName } from "./owners";
 
 import { emailFitsCompany, verifyLead, verifyPending, unfilled } from "./checks";
+import { provePending } from "./proof";
 export { emailFitsCompany };
 import { importCdtfa, importSba } from "./importers";
 import { importStateTaxes } from "./statetax";
@@ -1254,6 +1255,7 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("enrich", () => enrichPending());
   await step("poll", () => pollEnrichment());
   await step("backfill", () => processBackfill(Math.max(3_000, 40_000 - (Date.now() - t0))));
+  await step("proof", () => provePending(Math.max(6_000, 20_000 - Math.max(0, Date.now() - t0 - 60_000))));
   await step("checks", () => verifyPending(8_000));
   await step("pacer", () => buyFigures(6_000));
   await step("phones", () => findPhones(8_000));

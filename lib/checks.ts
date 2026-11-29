@@ -20,8 +20,10 @@ export interface Check {
   label: string;
   ok: boolean;
   detail?: string;
-  /** You can confirm this one yourself after looking at it (only the owner ↔ email match). */
+  /** You can confirm this one yourself after looking at it. */
   confirmable?: boolean;
+  /** Where the evidence is, to open and look at. */
+  url?: string;
 }
 export interface CheckResult {
   ok: boolean;
@@ -208,8 +210,11 @@ const GOOD_STATUS = new Set(["deliverable", "valid", "catch_all_safe", "entered"
 /** The fixed checklist for one lead. `mx`: does the email's domain receive mail (null = couldn't tell yet). */
 export function runChecks(l: CheckLead, ctx: { mx: boolean | null; blocked: string | null }): CheckResult {
   const out: Check[] = [];
-  const add = (group: CheckGroup, id: string, label: string, ok: boolean, detail?: string, confirmable = false) =>
-    out.push({ id, group, label, ok, detail, ...(confirmable ? { confirmable } : {}) });
+  const add = (group: CheckGroup, id: string, label: string, ok: boolean, detail?: string, confirmable = false, url?: string) =>
+    out.push({ id, group, label, ok, detail, ...(confirmable ? { confirmable } : {}), ...(url ? { url } : {}) });
+  type Part = { ok: boolean; detail: string; url?: string } | null;
+  const proof = (l.proof ?? null) as { record: Part; site: Part; person: Part } | null;
+  const pending = "being checked against outside sources — a minute or two";
   const test = l.source === "test";
   const email = (l.direct_email ?? "").toLowerCase();
   const confirmed = Boolean(l.contact_confirmed_at);
@@ -232,6 +237,15 @@ export function runChecks(l: CheckLead, ctx: { mx: boolean | null; blocked: stri
     const personal = Boolean(email) && m.ok && m.how !== "the company's main inbox" && emailFitsCompany(email, l);
     const dm = decisionMaker(l.founder_title as string | null, { individual: l.is_individual, ownAddressAtCompany: personal });
     add("contact", "decider", "Person is the decision maker (owner, CEO, president…)", dm.ok || confirmed, dm.ok ? dm.detail : confirmed ? "confirmed by you" : dm.detail, !dm.ok);
+    // Proof from outside sources, not the tool that found the contact.
+    if (email) {
+      const site = proof?.site;
+      add("contact", "site", "Website is this company's own (its name and location on the page)", Boolean(site?.ok) || confirmed,
+        site ? (site.ok ? site.detail : confirmed ? `confirmed by you — ${site.detail}` : site.detail) : pending, Boolean(site) && !site!.ok, site?.url);
+    }
+    const person = proof?.person;
+    add("contact", "works", "Person is shown to work at this company", Boolean(person?.ok) || confirmed,
+      person ? (person.ok ? person.detail : confirmed ? `confirmed by you — ${person.detail}` : person.detail) : pending, Boolean(person) && !person!.ok, person?.url);
   }
   add("contact", "clear", "Not unsubscribed, bounced or blocked", !ctx.blocked, ctx.blocked ?? undefined);
 
@@ -239,7 +253,13 @@ export function runChecks(l: CheckLead, ctx: { mx: boolean | null; blocked: stri
   const src = l.source ?? "courtlistener";
   const filed = realDate(l.filing_date);
   if (test) add("case", "test", "Test lead — made-up case details", true);
-  else if (l.category === "court") {
+  else {
+    const rec = proof?.record;
+    const what = src === "courtlistener" ? "Case re-checked on CourtListener (exists as recorded)" : src === "sba" ? "Loan is in the SBA's own loan file" : "Still on the agency's latest published list";
+    add("case", "exists", what, Boolean(rec?.ok), rec ? rec.detail : pending, false, rec?.url);
+  }
+  if (test) {
+  } else if (l.category === "court") {
     add("case", "case_no", "Bankruptcy case number", CASE_NO.test(l.case_number ?? ""), l.case_number ?? "missing");
     const cp = courtParts(l.court_name);
     add("case", "court", "Filed in a U.S. Bankruptcy Court", /bankruptcy/i.test(l.court_name ?? ""), cp?.plain ?? l.court_name ?? "missing");
@@ -262,7 +282,7 @@ export function runChecks(l: CheckLead, ctx: { mx: boolean | null; blocked: stri
     add("case", "record", "From the SBA's published loan records", Boolean(l.raw));
   } else {
     add("case", "agency", "Agency named", Boolean(l.creditor_summary || l.court_name), l.creditor_summary ?? l.court_name ?? "missing");
-    add("case", "filed", "Date on the list is real", filed, isoDay(l.filing_date) || "missing");
+    add("case", "filed", l.source === "cdtfa" || l.source === "tax_fl" || l.source === "tax_ca_ftb" ? "Date on the list is real" : "Date first seen on the list is real", filed, isoDay(l.filing_date) || "missing");
     add("case", "record", "From the agency's published list", Boolean(l.raw));
   }
 

@@ -77,7 +77,7 @@ interface SerperResult {
   organic?: { title: string; link: string; snippet?: string }[];
 }
 
-async function serper(q: string): Promise<SerperResult | null> {
+export async function serper(q: string): Promise<SerperResult | null> {
   const key = await secret("SERPER_API_KEY");
   if (!key) return null;
   const pausedUntil = await getSetting<string>("serper_paused_until");

@@ -73,10 +73,10 @@ export async function saveRows(rows: Row[], minIndividual: number): Promise<numb
     const res = await q<{ inserted: boolean }>(
       `insert into leads (external_case_id, category, case_name, court_name, company_name, dba, distress_type, debt_amount, debt_amount_text,
          tax_debt, creditor_summary, filing_date, insolvency_stage, status, cl_url, raw, source, biz_state, biz_city, biz_address,
-         is_individual, founder_full_name, founder_first_name, founder_last_name, founder_title, founder_source, figures_source, details_checked_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'researching',$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26, now())
+         is_individual, founder_full_name, founder_first_name, founder_last_name, founder_title, founder_source, figures_source, details_checked_at, source_seen_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'researching',$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26, now(), now())
        on conflict (external_case_id) do update set debt_amount = excluded.debt_amount, debt_amount_text = excluded.debt_amount_text,
-         tax_debt = coalesce(excluded.tax_debt, leads.tax_debt), updated_at = now()
+         tax_debt = coalesce(excluded.tax_debt, leads.tax_debt), source_seen_at = now(), updated_at = now()
        returning (xmax = 0) as inserted`,
       [
         r.key,
