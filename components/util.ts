@@ -91,9 +91,9 @@ export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "ph
   const t = String(l.phone_line_type ?? "").toLowerCase();
   const own = l.phone_owner_match === "CONFIRMED";
   if (t === "invalid") return { text: "Invalid", tone: "red", title: "Not a valid number" };
-  if (own && t === "mobile") return { text: "Owner · mobile", tone: "green", title: "The owner's own mobile — confirmed as theirs. Can be on WhatsApp." };
-  if (own) return { text: `Owner · ${t || "line"}`, tone: "green", title: "Confirmed as the owner's own number. Not a mobile, so call only." };
-  return { text: "Not confirmed", tone: "amber", title: "This number isn't confirmed as the owner's — it may be a company or sales line." };
+  if (own && t === "mobile") return { text: "✓ Owner", tone: "green", title: "The owner's own mobile — confirmed as theirs. Can be on WhatsApp." };
+  if (own) return { text: t === "landline" ? "✓ Owner · landline" : "✓ Owner", tone: "green", title: "Confirmed as the owner's own number. Not a mobile, so call only." };
+  return { text: "Unconfirmed", tone: "amber", title: "This number isn't confirmed as the owner's — it may be a company or sales line." };
 }
 
 export function phoneLabel(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match">) {

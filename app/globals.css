@@ -467,10 +467,13 @@ h2 { font-weight: 650; color: var(--ink); }
 .cl > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--ink-3); }
 .cl-v { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--ink); font-weight: 500; }
 a.cl-v:hover { color: var(--blue); text-decoration: underline; }
-.cl .pill { flex-shrink: 0; font-size: 11px; padding: 2px 8px; }
+.cl .pill { flex-shrink: 1; font-size: 11px; padding: 2px 8px; }
 .lead-card .cl { max-width: 100%; }
 .table td.contact-cell { width: 280px; min-width: 280px; max-width: 280px; }
 .table td.status-cell { width: 200px; min-width: 200px; }
 .table td.status-cell .acts { margin-top: 8px; }
 .table td.contact-cell { width: 252px; min-width: 252px; max-width: 252px; }
 .table td.status-cell { width: 196px; min-width: 196px; }
+/* The phone number is never shortened — the tag beside it gives way instead. */
+.cl a.cl-v.num { flex-shrink: 0; overflow: visible; }
+.cl .pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
