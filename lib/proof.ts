@@ -349,13 +349,16 @@ export async function provePending(budgetMs = 20_000): Promise<string> {
   const rows = await q<L & { proof: Proof | null; proof_at: string | null }>(
     `select * from leads where direct_email is not null and coalesce(source,'') <> 'test'
        and (proof is null or proof_at < now() - interval '30 days' or (proof->>'retry' = 'true' and proof_at < now() - interval '15 minutes') or ((proof->'record'->>'ok')::boolean is not true and proof_at < now() - interval '6 hours'))
-     order by auto_email_sent desc, (proof is null) desc, updated_at desc limit 12`,
+     order by (proof is null) desc, auto_email_sent desc, proof_at asc nulls first limit 12`,
   );
   const changed = await q<L & { proof: Proof | null }>(`select * from leads where direct_email is not null and proof is not null limit 400`);
   const stale = changed.filter((r) => r.proof?.key !== proofKey(r));
   let n = 0;
-  for (const r of [...stale, ...rows]) {
+  const done = new Set<string>();
+  for (const r of [...rows.filter((x) => !x.proof), ...stale, ...rows.filter((x) => x.proof)]) {
     if (Date.now() - t0 > budgetMs) break;
+    if (done.has(r.id)) continue;
+    done.add(r.id);
     const p = await proveLead(r);
     await q(`update leads set proof = $2, proof_at = now(), checks_at = null where id = $1`, [r.id, JSON.stringify(p)]);
     n++;
