@@ -70,7 +70,9 @@ export default function OutreachPage() {
             <div className="field">
               <label htmlFor="fu">Auto follow-up after (days)</label>
               <input id="fu" className="input" type="number" min={0} max={60} value={rules.auto_followup_days} onChange={(e) => setRules({ ...rules, auto_followup_days: Number(e.target.value) })} />
-              <span className="small">0 = off. Uses each category&apos;s follow-up email.</span>
+              <span className="small">
+                0 = off. Sends each category&apos;s follow-up email that you saved — a category whose follow-up isn&apos;t saved yet sends none.
+              </span>
             </div>
           </div>
           <div className="form-grid">

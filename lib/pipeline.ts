@@ -1215,11 +1215,16 @@ export async function autoQueue(): Promise<number> {
     for (const r of rows) if ((await queueEmail(r.id, "initial", "auto")).ok) n++;
   }
   if (s.auto_followup_days > 0) {
-    const rows = await q<{ id: string }>(
-      `select id from leads where status = 'contacted' and followups_sent = 0 and replied_at is null and checks_ok
-         and contacted_at < now() - make_interval(days => $1) limit 50`,
-      [s.auto_followup_days],
-    );
+    // Automatic follow-ups only use a follow-up email you saved yourself for that category — never the starting draft.
+    const ready: Category[] = [];
+    for (const c of CATEGORIES) if (await templateSaved(c, "followup")) ready.push(c);
+    const rows = ready.length
+      ? await q<{ id: string }>(
+          `select id from leads where status = 'contacted' and followups_sent = 0 and replied_at is null and checks_ok
+             and category = any($2) and contacted_at < now() - make_interval(days => $1) limit 50`,
+          [s.auto_followup_days, ready],
+        )
+      : [];
     for (const r of rows) if ((await queueEmail(r.id, "followup", "auto-followup")).ok) n++;
   }
   return n;

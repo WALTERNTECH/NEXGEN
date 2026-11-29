@@ -453,8 +453,8 @@ export async function saveTemplate(t: { kind: TemplateKind; category: Category; 
 }
 
 /** Auto-send for a category only runs once its new-lead template has been saved. */
-export async function templateSaved(category: Category) {
-  return Boolean(await one(`select 1 from templates where id = $1`, [tid("initial", category)]));
+export async function templateSaved(category: Category, kind: TemplateKind = "initial") {
+  return Boolean(await one(`select 1 from templates where id = $1`, [tid(kind, category)]));
 }
 
 // ---- PACER login (to buy a court document's text when its exact figures aren't public yet) ----
