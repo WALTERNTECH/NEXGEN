@@ -82,6 +82,14 @@ export interface CheckResult {
   at: string;
 }
 
+const FREE_MAIL = /^(gmail|yahoo|hotmail|outlook|aol|icloud|me|msn|live|comcast|att|verizon|protonmail|proton|gmx|mail|ymail|sbcglobal|bellsouth|cox|charter)\./i;
+/** The company's website: the one on record, else the domain of a company email address (not Gmail etc.). */
+export function websiteOf(l: Pick<Lead, "company_domain" | "direct_email">) {
+  const d = (l.company_domain || l.direct_email?.split("@")[1] || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  if (!d || FREE_MAIL.test(d)) return null;
+  return { domain: d, href: `https://${d}` };
+}
+
 /** Only a mobile can be on WhatsApp. Unknown line type: allowed, but labelled as unchecked. */
 export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) {
   return Boolean(l.direct_mobile) && !["landline", "voip", "tollfree", "invalid"].includes(String(l.phone_line_type ?? "").toLowerCase());

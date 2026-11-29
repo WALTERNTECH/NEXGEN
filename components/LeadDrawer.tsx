@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { ChecksCard, EmailActions } from "./Checks";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
-import { canWhatsApp, phoneLabel } from "./util";
+import { canWhatsApp, phoneLabel, websiteOf } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 interface EmailRow {
@@ -212,6 +212,18 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
                 <div>
                   <span>Title</span>
                   <b>{l.founder_title ?? "—"}</b>
+                </div>
+                <div>
+                  <span>Website</span>
+                  <b style={{ wordBreak: "break-all" }}>
+                    {websiteOf(l) ? (
+                      <a href={websiteOf(l)!.href} target="_blank" rel="noreferrer">
+                        {websiteOf(l)!.domain}
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </b>
                 </div>
                 <div>
                   <span>Email</span>

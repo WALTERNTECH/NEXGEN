@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
-import { IMail, IPhone, IWhatsApp, IDetails, ITrash } from "./icons";
-import { canWhatsApp, phoneTag } from "./util";
+import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
+import { canWhatsApp, phoneTag, websiteOf } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 /** Update C: Send / Preview email, Call direct, WhatsApp, Open full case details. */
@@ -103,6 +103,20 @@ function Email({ l }: { l: Lead }) {
       <IMail />
       <a className="cl-v" href={`mailto:${l.direct_email}`} title={l.direct_email} onClick={(e) => e.stopPropagation()}>
         {l.direct_email}
+      </a>
+    </div>
+  );
+}
+
+/** One line: the company's website, opens in a new tab. */
+function Website({ l }: { l: Lead }) {
+  const w = websiteOf(l);
+  if (!w) return null;
+  return (
+    <div className="cl">
+      <IGlobe />
+      <a className="cl-v" href={w.href} target="_blank" rel="noreferrer" title={w.domain} onClick={(e) => e.stopPropagation()}>
+        {w.domain}
       </a>
     </div>
   );
@@ -281,6 +295,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     {l.founder_title && <div className="small">{l.founder_title}</div>}
                   </td>
                   <td className="contact-cell">
+                    <Website l={l} />
                     <Email l={l} />
                     <Phone l={l} />
                     {!l.direct_email && !l.direct_mobile && <span className="muted">—</span>}
