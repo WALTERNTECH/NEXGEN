@@ -95,7 +95,7 @@ export async function searchesLeftThisHour() {
 
 /** CourtListener says when it will accept requests again ("Expected available in 762 seconds"); pause exactly that long. */
 async function exhaust(kind: "search" | "rest", body: string) {
-  const secs = Number(/available in (d+) second/i.exec(body)?.[1] ?? (/hour/i.test(body) ? 900 : 60));
+  const secs = Number(/available in (\d+) second/i.exec(body)?.[1] ?? (/hour/i.test(body) ? 900 : 60));
   await q(
     `insert into cl_budget (bucket, minute, used) values ($1, now() + make_interval(secs => $2), 0)
      on conflict (bucket) do update set minute = excluded.minute`,
