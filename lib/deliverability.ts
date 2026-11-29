@@ -128,15 +128,17 @@ export async function warmupCap(
     await setSetting(mk("mailbox_since", email), since);
   }
   const day = Math.floor((Date.now() - Date.parse(since)) / 86_400_000) + 1;
+  // Business hours on: emails are spread across 8 am – 5 pm Eastern. Off: across the whole 24 hours.
+  const windowMin = (await getSettings()).us_business_hours ? WINDOW_MIN : 1440;
   const step = WARMUP.find((w) => day <= w.upToDay);
   if (step) {
     // While warming up: one email every `warmupGapMin` minutes (your choice), and no more than fit in the day.
-    const cap = Math.max(1, Math.min(dailyLimit, step.perDay, Math.floor(WINDOW_MIN / warmupGapMin) + 1));
+    const cap = Math.max(1, Math.min(dailyLimit, step.perDay, Math.floor(windowMin / warmupGapMin) + 1));
     return { cap, day, spreadMin: warmupGapMin, warming: true };
   }
   // After warm-up: the daily limit, spread evenly across the business window.
   const cap = Math.max(1, dailyLimit);
-  return { cap, day, spreadMin: Math.round(WINDOW_MIN / cap), warming: false };
+  return { cap, day, spreadMin: Math.round(windowMin / cap), warming: false };
 }
 
 /** Emails one mailbox sent in the last 24 h that count toward its allowance (tests to your own address don't). */

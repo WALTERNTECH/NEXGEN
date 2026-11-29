@@ -39,6 +39,7 @@ export interface SoonEmail {
 export interface Feed {
   sendPlans?: SendPlan[];
   soon?: SoonEmail[];
+  placement?: import("./Placement").PlacementResult[];
   waitingFigures?: { court: number; debt: number; tax: number } | null;
   waiting?: { category: string; assigned: string | null; queued: number }[];
   now: string;

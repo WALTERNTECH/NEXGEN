@@ -72,6 +72,7 @@ export async function GET() {
       return out;
     })().catch(() => []),
     now: new Date().toISOString(),
+    placement: await (await import("@/lib/placement")).placementSummary().catch(() => []),
     // "Sending soon": checked and lined up, still inside the unsend window.
     soon: await q(
       `select e.id, e.lead_id, e.kind, e.recipient_email, e.sender_email, e.send_at, e.origin, l.company_name, l.category

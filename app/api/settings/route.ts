@@ -30,6 +30,7 @@ import {
   getSetting,
 } from "@/lib/config";
 import { pacerSpentThisMonth } from "@/lib/pacer";
+import { seeds, addSeed, removeSeed, sendPlacementTests, checkPlacement, placementSummary } from "@/lib/placement";
 import { verifyMailbox } from "@/lib/mailer";
 import { checkDomain, currentCheck, warmupCap, sendPaused, inUsBusinessHours, sendPlans, markMailboxStart, WARMUP } from "@/lib/deliverability";
 import { q } from "@/lib/db";
@@ -97,6 +98,8 @@ async function view() {
         ),
       };
     })(),
+    // Inbox or spam: your seed inboxes (addresses only — never their passwords) and the latest result per mailbox.
+    placement: { seeds: (await seeds()).map((s) => s.email), results: await placementSummary() },
     link: process.env.ACCESS_KEY ? `${appUrl()}/?key=${process.env.ACCESS_KEY}` : null,
   };
 }
@@ -207,7 +210,31 @@ export async function PUT(req: Request) {
     route?: { category?: string; email?: string | null };
     resume_sending?: boolean;
     pacer?: { username?: string; password?: string } | null;
+    seed?: { email?: string; password?: string; remove?: string } | null;
+    placement_test?: boolean;
   }>(req);
+  if (b.seed) {
+    if (b.seed.remove) {
+      await removeSeed(String(b.seed.remove));
+      await logRun("system", true, `Seed inbox ${b.seed.remove} removed`);
+    } else {
+      const email = String(b.seed.email ?? "").trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !b.seed.password) return bad("Enter the seed inbox's address and password");
+      try {
+        await addSeed({ email, password: String(b.seed.password) });
+      } catch (e) {
+        return bad((e as Error).message);
+      }
+      await logRun("system", true, `Seed inbox ${email} added — inbox-or-spam tests start within a minute`);
+      b.placement_test = true;
+    }
+  }
+  if (b.placement_test) {
+    const r = await sendPlacementTests(true);
+    await new Promise((res) => setTimeout(res, 20_000));
+    const c = await checkPlacement(25_000).catch((e) => (e as Error).message);
+    await logRun("send", true, `Inbox-or-spam test: ${r}; ${c}`);
+  }
   if (b.pacer !== undefined) {
     if (b.pacer === null) {
       await savePacerLogin(null);

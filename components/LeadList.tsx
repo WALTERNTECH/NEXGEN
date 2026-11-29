@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
+import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash } from "./icons";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
@@ -211,6 +212,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
               ({plan.categories.map((c) => CAT_LABEL[c as keyof typeof CAT_LABEL] ?? c).join(", ")}) — next one goes out <b>{whenText(plan.nextAt)}</b>. {plan.why}. Warm-up day{" "}
               {plan.day}: up to {plan.perDay} a day, about one every {plan.spreadMin >= 60 ? `${+(plan.spreadMin / 60).toFixed(1)} h` : `${plan.spreadMin} min`} (
               {plan.sentToday} sent in the last 24 h).
+              <PlacementLine results={feed?.placement ?? []} sender={plan.email} />
             </div>
           ))}
         </div>

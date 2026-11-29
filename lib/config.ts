@@ -57,6 +57,8 @@ export interface Settings {
   unsend_window_min: number;
   /** Most NEXGEN may spend per month buying court documents from PACER to read exact figures (USD). */
   pacer_monthly_budget: number;
+  /** Hours between inbox-or-spam tests from each sending mailbox to your seed inboxes. */
+  placement_every_h: number;
   categories: Record<Category, CategoryConf>;
 }
 
@@ -75,7 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lookback_days: 2,
   auto_followup_days: 0,
   find_phones: false,
-  us_business_hours: true,
+  us_business_hours: false,
   send_weekends: true,
   warmup_gap_min: 120,
   enrich_backfill: true,
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   unsend_window_min: 5,
   // PACER waives the bill when it is $30 or less a quarter: $9 a month stays inside that.
   pacer_monthly_budget: 9,
+  placement_every_h: 12,
   categories: {
     court: { on: true, query: DEFAULT_QUERIES.court, auto_send: false },
     tax: { on: true, query: DEFAULT_QUERIES.tax, auto_send: false },
@@ -138,10 +141,11 @@ export async function saveSettings(patch: Partial<Settings>) {
   next.source_cdtfa = Boolean(next.source_cdtfa);
   next.source_sba = Boolean(next.source_sba);
   next.find_phones = Boolean(next.find_phones);
-  next.us_business_hours = next.us_business_hours !== false;
+  next.us_business_hours = next.us_business_hours === true;
   next.send_weekends = next.send_weekends !== false;
   next.warmup_gap_min = Math.min(600, Math.max(5, Math.round(Number(next.warmup_gap_min)) || 120));
   next.enrich_backfill = Boolean(next.enrich_backfill);
+  next.placement_every_h = Math.min(168, Math.max(2, Math.round(Number(next.placement_every_h)) || 12));
   next.unsend_window_min = Math.min(60, Math.max(1, Math.round(Number(next.unsend_window_min)) || 5));
   next.pacer_monthly_budget = Math.min(500, Math.max(0, Math.round(Number(next.pacer_monthly_budget) * 100) / 100 || 0));
   await setSetting("app", next);

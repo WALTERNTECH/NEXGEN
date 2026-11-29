@@ -1,6 +1,7 @@
 "use client";
 
 import { Skeleton } from "@/components/Skeleton";
+import { PlacementChip, type PlacementResult } from "@/components/Placement";
 import { whenText } from "@/components/feed";
 import { useEffect, useState } from "react";
 import { useFeed } from "@/components/feed";
@@ -27,8 +28,10 @@ interface View {
     apify_daily_budget: number;
     unsend_window_min: number;
     pacer_monthly_budget: number;
+    placement_every_h: number;
     categories: Record<Category, { on: boolean; query: string }>;
   };
+  placement?: { seeds: string[]; results: PlacementResult[] };
   pacer?: {
     connected: boolean;
     username: string | null;
@@ -102,6 +105,7 @@ export default function SettingsPage() {
   const [adv, setAdv] = useState(false);
   const [mbCat, setMbCat] = useState("");
   const [pacer, setPacer] = useState({ username: "", password: "" });
+  const [seed, setSeed] = useState({ email: "", password: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [cats, setCats] = useState<View["settings"]["categories"] | null>(null);
   const [sched, setSched] = useState({ ingest_every_min: 20, lookback_days: 2 });
@@ -614,6 +618,110 @@ export default function SettingsPage() {
             />
           </div>
           {v.webhook && <div className="small">BetterContact results come back to {v.webhook} (and are also polled every few minutes as a backup).</div>}
+        </div>
+      </div>
+
+      <div className="card" id="placement">
+        <div className="card-h">
+          <h2>Inbox or spam</h2>
+          <span className={`pill ${v.placement?.seeds.length ? "green" : "gray"}`}>
+            {v.placement?.seeds.length ? `${v.placement.seeds.length} seed inbox${v.placement.seeds.length === 1 ? "" : "es"}` : "No seed inbox yet"}
+          </span>
+        </div>
+        <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <p className="sub" style={{ margin: 0 }}>
+            No sender can look inside a lead&apos;s mailbox, so nobody can tell you where one particular email to a stranger landed. What can be measured — and what
+            inbox-placement services do — is this: every few hours each sending mailbox sends its real template, filled with made-up sample details, to seed inboxes
+            you own. NEXGEN signs in to those inboxes, finds the test by its message ID (it reads nothing else there) and shows where it landed: Inbox (Gmail: Primary,
+            Promotions or Updates), Spam, or didn&apos;t arrive. A Spam result sends you a phone alert.
+          </p>
+          <p className="small" style={{ margin: 0 }}>
+            Best seeds: a Gmail address (most US small businesses use Google Workspace, which filters like Gmail) and an address on another provider. For Gmail, turn on
+            2-Step Verification, then create an App Password (Google Account → Security → App passwords) and paste that here — not your normal password. Use inboxes you
+            don&apos;t use for outreach, and don&apos;t move or open the tests yourself, so the results stay honest.
+          </p>
+          {v.mailboxes.filter((m) => m.categories.length).map((m) => {
+            const rs = (v.placement?.results ?? []).filter((r) => r.sender_email === m.email.toLowerCase());
+            return (
+              <div key={m.email} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <b style={{ minWidth: 220 }}>{m.email}</b>
+                {rs.length ? (
+                  rs.map((r) => (
+                    <span key={r.seed_email} className="row" style={{ gap: 6 }}>
+                      <span className="small">→ {r.seed_email}</span>
+                      <PlacementChip r={r} />
+                    </span>
+                  ))
+                ) : (
+                  <span className="small">no test yet</span>
+                )}
+              </div>
+            );
+          })}
+          {(v.placement?.seeds ?? []).length > 0 && (
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <span className="small">Seed inboxes:</span>
+              {v.placement!.seeds.map((s) => (
+                <span key={s} className="chip">
+                  {s}{" "}
+                  <button
+                    className="btn sm danger"
+                    onClick={() => confirm(`Stop testing with ${s}?`) && run("seed", () => api("/api/settings", { method: "PUT", json: { seed: { remove: s } } }), "Seed inbox removed")}
+                  >
+                    Remove
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="se">Seed inbox address</label>
+              <input id="se" className="input" placeholder="you@gmail.com" autoComplete="off" value={seed.email} onChange={(e) => setSeed({ ...seed, email: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="sp">Password (Gmail: App Password)</label>
+              <input id="sp" className="input" type="password" autoComplete="new-password" value={seed.password} onChange={(e) => setSeed({ ...seed, password: e.target.value })} />
+            </div>
+          </div>
+          <div className="row" style={{ gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
+            <div className="row" style={{ gap: 10 }}>
+              <button
+                className="btn primary"
+                disabled={busy === "seed" || !seed.email.trim() || !seed.password}
+                onClick={() =>
+                  run("seed", async () => {
+                    await api("/api/settings", { method: "PUT", json: { seed } });
+                    setSeed({ email: "", password: "" });
+                  }, "Seed inbox added — first test sent")
+                }
+              >
+                {busy === "seed" ? "Signing in & testing…" : "Add seed inbox"}
+              </button>
+              <button
+                className="btn"
+                disabled={busy === "ptest" || !(v.placement?.seeds ?? []).length}
+                onClick={() => run("ptest", () => api("/api/settings", { method: "PUT", json: { placement_test: true } }), "Test sent and checked")}
+              >
+                {busy === "ptest" ? "Testing… (about 30 s)" : "Test now"}
+              </button>
+            </div>
+            <label className="row small" style={{ gap: 8 }}>
+              Test every
+              <select
+                className="input"
+                style={{ width: 120 }}
+                value={v.settings.placement_every_h}
+                onChange={(e) => run("pev", () => api("/api/settings", { method: "PUT", json: { settings: { placement_every_h: Number(e.target.value) } } }), "Saved")}
+              >
+                {[3, 6, 12, 24].map((x) => (
+                  <option key={x} value={x}>
+                    {x} hours
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       </div>
 

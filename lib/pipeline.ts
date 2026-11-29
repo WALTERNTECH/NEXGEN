@@ -37,6 +37,7 @@ import { sealText, openText } from "./privacy";
 import { currentCheck, warmupCap, inUsBusinessHours, nextSendAllowed, scheduleNextSend, sendPaused, sentLast24h } from "./deliverability";
 import { notify } from "./push";
 import { buyFigures } from "./pacer";
+import { sendPlacementTests, checkPlacement } from "./placement";
 import { logRun } from "./runs";
 
 const MAX_NEW_PER_CATEGORY = 40;
@@ -1251,6 +1252,18 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("pacer", () => buyFigures(6_000));
   await step("autoQueue", () => autoQueue());
   await step("send", () => processQueue());
+  // Inbox or spam: test emails to your seed inboxes, then which folder they landed in.
+  await step("placement", async () => {
+    if (Date.now() - t0 > 80_000) return "next minute (this run is long)";
+    if (!(await lease("placement", 55))) return "busy";
+    try {
+      const a = await sendPlacementTests();
+      const b = await Promise.race([checkPlacement(18_000), new Promise<string>((res) => setTimeout(() => res("seed inbox slow"), 22_000))]);
+      return `${a}; ${b}`;
+    } finally {
+      await release("placement");
+    }
+  });
   // Replies last, with a hard limit: a slow or unresponsive mail server must never hold up sending.
   await step("inbox", async () => {
     if (!(await lease("inbox", 50))) return "busy";

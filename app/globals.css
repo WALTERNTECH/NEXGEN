@@ -456,3 +456,6 @@ h2 { font-weight: 650; color: var(--ink); }
 .quote { display: block; margin-top: 6px; padding: 8px 10px; border-left: 3px solid var(--line); background: #f6f8fb; color: var(--ink-2); font-size: 13px; }
 .log-row { grid-template-columns: 150px 120px 1fr auto; }
 @media (max-width: 720px) { .log-row { grid-template-columns: 1fr; } .soon-row { flex-wrap: wrap; } }
+
+/* ---- Inbox or spam ---- */
+.placement-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }

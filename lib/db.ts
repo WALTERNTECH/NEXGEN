@@ -266,6 +266,22 @@ create unique index if not exists pacer_buys_doc_once on pacer_buys (recap_docum
 alter table mx_cache enable row level security;
 alter table pacer_buys enable row level security;
 
+-- Inbox or spam: test emails to your own seed inboxes, and which folder each one landed in.
+create table if not exists placement_tests (
+  id uuid primary key default gen_random_uuid(),
+  sender_email text not null,
+  seed_email text not null,
+  category text,
+  message_id text,
+  status text not null default 'pending',
+  folder text,
+  error text,
+  sent_at timestamptz not null default now(),
+  checked_at timestamptz
+);
+create index if not exists placement_tests_idx on placement_tests (sender_email, seed_email, sent_at desc);
+alter table placement_tests enable row level security;
+
 create table if not exists cl_budget (bucket text primary key, minute timestamptz not null, used int not null default 0);
 alter table cl_budget enable row level security;
 
