@@ -469,3 +469,6 @@ h2 { font-weight: 650; color: var(--ink); }
 a.cl-v:hover { color: var(--blue); text-decoration: underline; }
 .cl .pill { flex-shrink: 0; font-size: 11px; padding: 2px 8px; }
 .lead-card .cl { max-width: 100%; }
+.table td.contact-cell { width: 280px; min-width: 280px; max-width: 280px; }
+.table td.status-cell { width: 200px; min-width: 200px; }
+.table td.status-cell .acts { margin-top: 8px; }

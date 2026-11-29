@@ -243,8 +243,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
               <th>Filed</th>
               <th>Owner</th>
               <th>Contact</th>
-              <th>Status</th>
-              <th />
+              <th>Status &amp; actions</th>
             </tr>
           </thead>
           <tbody>
@@ -286,12 +285,10 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     <Phone l={l} />
                     {!l.direct_email && !l.direct_mobile && <span className="muted">—</span>}
                   </td>
-                  <td>
+                  <td className="status-cell">
                     <span className={`pill ${contactState(l).tone}`}>
                       {contactState(l).label}
                     </span>
-                  </td>
-                  <td>
                     <ContactButtons l={l} />
                   </td>
                 </tr>
