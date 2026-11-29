@@ -16,7 +16,12 @@ export async function GET() {
   // A complete lead: a company (or an individual owing at least the minimum) with a verified email.
   // Strict: no exact figures, no lead. (Leads already emailed stay visible for their history.)
   const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0) or auto_email_sent or replied_at is not null)`;
-  const COMPLETE = `direct_email is not null and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
+  // A lead with a phone number is shown only when the number is proven to be the owner's: the number belongs to this
+  // person (FullEnrich) AND outside sources prove the person works at this company (proof layer), or you confirmed it.
+  // Otherwise the number may reach the wrong person, so the whole lead is removed from the list until it's proven.
+  const PROVEN_PHONE = `(direct_mobile is null or contact_confirmed_at is not null or (phone_owner_match = 'CONFIRMED'
+    and coalesce((proof->'person'->>'ok')::boolean, false) and coalesce((proof->'site'->>'ok')::boolean, true)))`;
+  const COMPLETE = `direct_email is not null and ${FIGURES} and ${PROVEN_PHONE} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([
     q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by is_historical_backfill asc, created_at desc limit 1500`),
     one(`select count(*) as total,
