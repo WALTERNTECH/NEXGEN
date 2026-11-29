@@ -94,6 +94,9 @@ export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "ph
   // Confirmed as this contact's own number — but the contact isn't shown to be the one who decides.
   if (own && (l.checks_failed ?? []).some((x) => /decision maker/i.test(x)))
     return { text: "Theirs · not the decider", tone: "amber", title: "The contact's own number, but they aren't shown to be the owner/CEO (e.g. a VP or an outside agent)." };
+  // The number is this person's — but nothing outside shows the person works at this company.
+  if (own && (l.checks_failed ?? []).some((x) => /shown to work at this company|website is this company/i.test(x)))
+    return { text: "Person unproven", tone: "amber", title: "The number belongs to this person, but no record, company website or LinkedIn shows they work at this company yet." };
   if (t === "invalid") return { text: "Invalid", tone: "red", title: "Not a valid number" };
   if (own && t === "mobile") return { text: "✓ Owner", tone: "green", title: "The owner's own mobile — confirmed as theirs. Can be on WhatsApp." };
   if (own) return { text: t === "landline" ? "✓ Owner · landline" : "✓ Owner", tone: "green", title: "Confirmed as the owner's own number. Not a mobile, so call only." };

@@ -3,6 +3,7 @@ import { q } from "./db";
 import { baseName } from "./owners";
 import { serper } from "./sources";
 import { docketInfo } from "./courtlistener";
+import { getSetting, secret } from "./config";
 
 /*
  * Proof, not guesses. For every lead with a contact, three things are checked against an outside source and the
@@ -25,6 +26,8 @@ export interface Proof {
   record: ProofPart;
   site: ProofPart | null; // null: no website involved (e.g. no email yet)
   person: ProofPart;
+  /** Something couldn't be checked yet (Google paused, CourtListener busy, list not re-read): tried again shortly. */
+  retry?: boolean;
 }
 
 type L = Record<string, unknown> & {
@@ -245,7 +248,7 @@ async function linkedInProof(l: L): Promise<ProofPart | null> {
   return null;
 }
 
-async function personProof(l: L, site: ProofPart | null, pages: Page[]): Promise<ProofPart> {
+async function personProof(l: L, site: ProofPart | null, pages: Page[]): Promise<ProofPart & { retry?: boolean }> {
   const name = (l.founder_full_name ?? "").trim();
   if (!name || !l.founder_last_name) return { ok: false, detail: "no person on record" };
   const title = String(l.founder_title ?? "");
@@ -266,18 +269,22 @@ async function personProof(l: L, site: ProofPart | null, pages: Page[]): Promise
   // Their own LinkedIn profile says they work there.
   if (l.linkedin_url && /bettercontact/i.test(src) && site?.ok)
     return { ok: true, detail: `their LinkedIn profile lists this company (found by BetterContact on ${l.company_domain})`, url: l.linkedin_url };
-  const li = await linkedInProof(l).catch(() => null);
+  const paused = await getSetting<string>("serper_paused_until");
+  const canSearch = Boolean(await secret("SERPER_API_KEY")) && !(paused && Date.parse(paused) > Date.now());
+  const li = canSearch ? await linkedInProof(l).catch(() => null) : null;
   if (li) return li;
   // An address published on the company's own (proven) site, in a mailbox that really exists.
   if (/hunter\.io domain search/i.test(src) && site?.ok && /^(valid|deliverable)$/.test(String(l.email_status ?? "")))
     return { ok: true, detail: `their own address on ${l.company_domain} is published and the mailbox exists (Hunter.io)` };
+  const later = canSearch ? "" : " (their LinkedIn is checked once Google searches resume)";
   if (agent && OFFICIAL.test(src))
-    return { ok: false, detail: `only the registered agent in the ${src} — not shown anywhere to work at the company` };
+    return { ok: false, detail: `only the registered agent in the ${src} — not shown anywhere to work at the company${later}`, ...(canSearch ? {} : { retry: true }) };
   return {
     ok: false,
-    detail: /web search/i.test(src)
+    detail: (/web search/i.test(src)
       ? `found only in a Google snippet — not on the company's site, an official record, or their own LinkedIn`
-      : `not shown to work at ${l.company_name} by any record, the company's site, or LinkedIn`,
+      : `not shown to work at ${l.company_name} by any record, the company's site, or LinkedIn`) + later,
+    ...(canSearch ? {} : { retry: true }),
   };
 }
 
@@ -300,7 +307,7 @@ async function recordProof(l: L): Promise<ProofPart> {
         return { ok: true, detail: `CourtListener docket ${d.docket_number} (${String(d.court_id).toUpperCase()}): "${d.case_name}"`, url: l.cl_url ?? undefined };
       return { ok: false, detail: `docket says ${d.docket_number} / ${d.court_id} / "${d.case_name}" — doesn't match the lead`, url: l.cl_url ?? undefined };
     } catch (e) {
-      return { ok: false, detail: `couldn't reach CourtListener (${(e as Error).message.slice(0, 60)}) — checked again later` };
+      return { ok: false, detail: `couldn't reach CourtListener just now — checked again in a few minutes`, retry: true } as ProofPart;
     }
   }
   if (src === "sba") {
@@ -312,7 +319,7 @@ async function recordProof(l: L): Promise<ProofPart> {
   }
   // Published state / CDTFA tax lists: the company must still be on the latest read of the list.
   const seen = l.source_seen_at ? new Date(l.source_seen_at as string) : null;
-  if (!seen) return { ok: false, detail: "waiting for the next read of the agency's list to confirm it's still on it", url: l.cl_url ?? undefined };
+  if (!seen) return { ok: false, detail: "waiting for the next read of the agency's list to confirm it's still on it", url: l.cl_url ?? undefined, retry: true } as ProofPart;
   const days = (Date.now() - seen.getTime()) / 86_400_000;
   if (days > 4) return { ok: false, detail: `not on the agency's list since ${seen.toISOString().slice(0, 10)} — it may have paid`, url: l.cl_url ?? undefined };
   return { ok: true, detail: `on ${l.figures_source ?? "the agency's published list"}, read ${seen.toISOString().slice(0, 10)}${l.biz_address ? `; listed at ${l.biz_address}` : ""}`, url: l.cl_url ?? undefined };
@@ -330,8 +337,10 @@ export async function proveLead(l: L): Promise<Proof> {
     pages = await sitePages(domain);
     site = await siteProof({ ...l, company_domain: domain }, pages);
   }
-  const person = await personProof(l, site, pages);
-  return { key: proofKey(l), at: new Date().toISOString(), record, site, person };
+  const { retry: personRetry, ...person } = await personProof(l, site, pages);
+  const recordRetry = Boolean((record as ProofPart & { retry?: boolean }).retry);
+  delete (record as ProofPart & { retry?: boolean }).retry;
+  return { key: proofKey(l), at: new Date().toISOString(), record, site, person, ...(personRetry || recordRetry ? { retry: true } : {}) };
 }
 
 /** Prove the leads that have a contact and no current proof. Re-done on any change and every 30 days. */
@@ -339,7 +348,7 @@ export async function provePending(budgetMs = 20_000): Promise<string> {
   const t0 = Date.now();
   const rows = await q<L & { proof: Proof | null; proof_at: string | null }>(
     `select * from leads where direct_email is not null and coalesce(source,'') <> 'test'
-       and (proof is null or proof_at < now() - interval '30 days' or (proof->'record'->>'ok')::boolean is not true and proof_at < now() - interval '6 hours')
+       and (proof is null or proof_at < now() - interval '30 days' or (proof->>'retry' = 'true' and proof_at < now() - interval '15 minutes') or ((proof->'record'->>'ok')::boolean is not true and proof_at < now() - interval '6 hours'))
      order by auto_email_sent desc, (proof is null) desc, updated_at desc limit 12`,
   );
   const changed = await q<L & { proof: Proof | null }>(`select * from leads where direct_email is not null and proof is not null limit 400`);
