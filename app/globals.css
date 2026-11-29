@@ -472,3 +472,5 @@ a.cl-v:hover { color: var(--blue); text-decoration: underline; }
 .table td.contact-cell { width: 280px; min-width: 280px; max-width: 280px; }
 .table td.status-cell { width: 200px; min-width: 200px; }
 .table td.status-cell .acts { margin-top: 8px; }
+.table td.contact-cell { width: 252px; min-width: 252px; max-width: 252px; }
+.table td.status-cell { width: 196px; min-width: 196px; }
