@@ -52,6 +52,7 @@ export interface Lead {
   biz_address?: string | null;
   country?: string | null;
   currency?: string | null;
+  reached_at?: string | null;
   gov_phone_checked_at?: string | null;
   source_seen_at?: string | null;
   owner_lookup_at?: string | null;
@@ -115,15 +116,9 @@ export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "ph
   if (l.phone_owner_match === "OFFICIAL")
     return { text: (t === "invalid" ? "Invalid · " : "") + pos + (t === "landline" ? " · landline" : ""), tone: t === "invalid" ? "red" : "blue", title: `Filed with the government by the company's ${l.founder_title ?? "official"} — not stated as the owner. Reach the owner through them.` };
   const own = l.phone_owner_match === "CONFIRMED";
-  // Confirmed as this contact's own number — but the contact isn't shown to be the one who decides.
-  if (own && (l.checks_failed ?? []).some((x) => /decision maker/i.test(x)))
-    return { text: "Theirs · not the decider", tone: "amber", title: "The contact's own number, but they aren't shown to be the owner/CEO (e.g. a VP or an outside agent)." };
-  // The number is this person's — but nothing outside shows the person works at this company.
-  if (own && (l.checks_failed ?? []).some((x) => /shown to work at this company|website is this company/i.test(x)))
-    return { text: "Person unproven", tone: "amber", title: "The number belongs to this person, but no record, company website or LinkedIn shows they work at this company yet." };
   if (t === "invalid") return { text: "Invalid", tone: "red", title: "Not a valid number" };
-  if (own && t === "mobile") return { text: "✓ Owner", tone: "green", title: "The owner's own mobile — confirmed as theirs. Can be on WhatsApp." };
-  if (own) return { text: t === "landline" ? "✓ Owner · landline" : "✓ Owner", tone: "green", title: "Confirmed as the owner's own number. Not a mobile, so call only." };
+  if (own && t === "mobile") return { text: "✓ Owner", tone: "green", title: "The government record states this person owns the company. Mobile — can be on WhatsApp." };
+  if (own) return { text: t === "landline" ? "✓ Owner · landline" : "✓ Owner", tone: "green", title: "The government record states this person owns the company." };
   return { text: "Unconfirmed", tone: "amber", title: "This number isn't confirmed as the owner's — it may be a company or sales line." };
 }
 
@@ -217,22 +212,53 @@ export function usd(v: number | string | null | undefined) {
 
 export type Tone = "gray" | "green" | "amber" | "red" | "violet" | "blue";
 
-/** The one outreach state a person needs to see at a glance. */
+/** Contacted or not — you tick it once you've called or messaged them. */
 export function contactState(l: Lead): { label: string; tone: Tone } {
-  if (l.status === "unsubscribed") return { label: "Unsubscribed", tone: "red" };
-  if (l.status === "replied" || l.replied_at) return { label: l.unread_replies ? "Replied · unread" : "Replied", tone: "violet" };
-  if (l.queued === "sending") return { label: "Sending…", tone: "amber" };
-  if (l.queued === "scheduled") return { label: "Sending soon · can unsend", tone: "amber" };
-  if (l.queued) return { label: l.auto_email_sent ? "Follow-up queued" : "Email queued", tone: "amber" };
-  if (l.auto_email_sent)
-    return { label: l.followups_sent ? `Contacted · ${l.followups_sent} follow-up${l.followups_sent > 1 ? "s" : ""}` : "Contacted", tone: "green" };
-  if (l.status === "enriching") return { label: "Finding contact…", tone: "blue" };
-  if (l.status === "pending_details") return { label: "Reading case…", tone: "blue" };
-  if (l.status === "not_enriched_backfill") return { label: "Backfill · not enriched", tone: "gray" };
-  if (l.status === "enrichment_failed") return { label: l.founder_full_name ? "No contact found" : "Owner unknown", tone: "gray" };
-  if (l.status === "discovered") return { label: "Finding contact…", tone: "blue" };
-  if (l.checks_at && l.checks_ok === false) return { label: "Held by checks", tone: "red" };
-  return { label: l.checks_ok ? "Checked · ready" : "Not contacted", tone: l.checks_ok ? "green" : "gray" };
+  if (l.reached_at) return { label: "Contacted", tone: "green" };
+  return { label: "Not contacted", tone: "gray" };
+}
+
+/** Placeholders for the WhatsApp message. */
+export const WA_FIELDS = [
+  { key: "first_name", help: "The person's first name" },
+  { key: "full_name", help: "The person's full name" },
+  { key: "position", help: "Their position on the government record" },
+  { key: "company", help: "The company's name" },
+  { key: "amount", help: "The exact debt, in its own currency" },
+  { key: "debt_type", help: "What the debt is (e.g. federal debt in court collection)" },
+  { key: "record", help: "The official record it's on" },
+  { key: "city", help: "The company's city" },
+  { key: "my_name", help: "Your name" },
+];
+export const DEFAULT_WA =
+  "Hello {first_name}, I saw that {company} has {amount} listed as {debt_type} on the {record}. We help companies in this situation negotiate and settle with creditors. Would a short call this week be useful?\n\n{my_name}";
+
+/** The WhatsApp message for one lead, with every placeholder filled. */
+export function waMessage(l: Lead, template: string | null | undefined, myName?: string | null) {
+  const amount = money(l.debt_amount, l.currency) ?? money(l.tax_debt, l.currency) ?? "a debt";
+  const first = (l.founder_first_name ?? l.founder_full_name?.split(" ")[0] ?? "").replace(/^\w/, (c) => c.toUpperCase());
+  const vals: Record<string, string> = {
+    first_name: first || "there",
+    full_name: l.founder_full_name ?? "",
+    position: String(l.founder_title ?? "").replace(/\s*\(.*$/, ""),
+    company: l.dba || l.company_name,
+    amount,
+    debt_type: (l.distress_type ?? "a debt").replace(/\s*\(.*\)$/, "").toLowerCase(),
+    record: (l.figures_source ?? "public record").replace(/\s*\(.*\)$/, ""),
+    city: l.biz_city ?? "",
+    my_name: myName || "",
+  };
+  return (template || DEFAULT_WA)
+    .replace(/\{(\w+)\}/g, (m, k) => (k in vals ? vals[k] : m))
+    .replace(/[ \t]+([,.])/g, "$1")
+    .replace(/\bI'm\s*[.,]/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+/** wa.me link that opens the chat with the lead's message typed in. */
+export function waLink(l: Lead, template?: string | null, myName?: string | null) {
+  if (!l.direct_mobile) return undefined;
+  return `https://wa.me/${waNumber(l.direct_mobile)}?text=${encodeURIComponent(waMessage(l, template, myName))}`;
 }
 
 export async function api<T = unknown>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {

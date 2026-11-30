@@ -6,21 +6,20 @@ import { useFeed } from "@/components/feed";
 import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
-import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead } from "@/components/util";
+import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
-type Filter = "all" | "new" | "not_contacted" | "contacted" | "replied" | "has_email" | "has_phone" | "no_contact" | "has_figures";
+type Filter = "all" | "new" | "not_contacted" | "contacted" | "owner" | "whatsapp" | "us" | "br";
 type Source = "all" | "incoming" | "backfill";
 
 const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
   { id: "all", label: "All", test: () => true },
   { id: "new", label: "New", test: isNew },
-  { id: "not_contacted", label: "Not contacted", test: (l) => !l.auto_email_sent && Boolean(l.direct_email || l.direct_mobile) && l.status !== "unsubscribed" && !l.replied_at },
-  { id: "contacted", label: "Contacted", test: (l) => l.auto_email_sent },
-  { id: "replied", label: "Replied", test: (l) => Boolean(l.replied_at) },
-  { id: "has_email", label: "Has email", test: (l) => Boolean(l.direct_email) },
-  { id: "has_phone", label: "Has phone", test: (l) => Boolean(l.direct_mobile) },
-  { id: "has_figures", label: "Has exact debt", test: (l) => Boolean(l.debt_amount) },
-  { id: "no_contact", label: "No contact yet", test: (l) => !l.direct_email && !l.direct_mobile },
+  { id: "not_contacted", label: "Not contacted", test: (l) => !l.reached_at },
+  { id: "contacted", label: "Contacted", test: (l) => Boolean(l.reached_at) },
+  { id: "owner", label: "Owner stated", test: (l) => l.phone_owner_match === "CONFIRMED" },
+  { id: "whatsapp", label: "WhatsApp-able", test: (l) => canWhatsApp(l) },
+  { id: "us", label: "United States", test: (l) => (l.country ?? "US") === "US" },
+  { id: "br", label: "Brazil", test: (l) => l.country === "BR" },
 ];
 
 function csv(leads: Lead[]) {
@@ -146,7 +145,8 @@ export default function LeadsPage() {
   const shown = cat === "all" ? inFilter : inFilter.filter((l) => l.category === cat);
   const catCount = (c: Category | "all") => (c === "all" ? inFilter.length : inFilter.filter((l) => l.category === c).length);
   const unseen = all.filter(isNew).length;
-  const sum = (key: "debt_amount" | "tax_debt") => shown.filter((l) => (l.currency ?? "USD") === "USD").reduce((s, l) => s + (Number(l[key]) || 0), 0);
+  const sum = (key: "debt_amount" | "tax_debt", cur = "USD") => shown.filter((l) => (l.currency ?? "USD") === cur).reduce((s, l) => s + (Number(l[key]) || 0), 0);
+  const totals = ["USD", "BRL"].map((c) => money(sum("debt_amount", c) || sum("tax_debt", c), c)).filter(Boolean).join(" + ");
 
   const download = () => {
     const blob = new Blob([csv(shown)], { type: "text/csv" });
@@ -164,9 +164,7 @@ export default function LeadsPage() {
         <div>
           <h1>{cat === "all" ? "Leads" : CAT_NAME[cat]}</h1>
           <p>
-            {cat === "all"
-              ? "Open a category to see its leads, write its email and switch on its Auto-Send."
-              : `${shown.length} lead${shown.length === 1 ? "" : "s"}${sum("debt_amount") ? ` · ${usd(sum("debt_amount"))} total debt on file` : ""}${sum("tax_debt") ? ` · ${usd(sum("tax_debt"))} tax` : ""}`}
+            {`${shown.length} lead${shown.length === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}`}
           </p>
         </div>
         <div className="row">
@@ -175,9 +173,6 @@ export default function LeadsPage() {
               Mark all seen ({unseen})
             </button>
           )}
-          <button className={`btn ${showBackfill ? "primary" : ""}`} onClick={() => setShowBackfill(!showBackfill)}>
-            Backfill{feed?.backfill?.status === "running" ? " · running" : ""}
-          </button>
           <button className="btn" onClick={download} disabled={!shown.length}>
             <IDownload />
             CSV
@@ -185,7 +180,6 @@ export default function LeadsPage() {
         </div>
       </div>
 
-      {showBackfill && <Backfill />}
 
       <div className="tabs" role="tablist">
         {(["all", ...CATS] as const).map((c) => (
@@ -197,38 +191,11 @@ export default function LeadsPage() {
             )}
             {c === "all" ? "All" : CAT_NAME[c]}
             <span className="n">{catCount(c)}</span>
-            {c !== "all" && feed?.settings.categories[c]?.auto_send && (
-              <span className="pill green" style={{ height: 18, fontSize: 11 }}>
-                Auto
-              </span>
-            )}
           </button>
         ))}
       </div>
 
-      {cat !== "all" && (
-        <>
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <span className="small">
-              {feed?.templatesSaved?.[cat] ? "This category's email is saved." : "Write and save this category's email, then switch on its Auto-Send."}
-            </span>
-            <button className="btn sm" onClick={() => setShowBuilder(!showBuilder)}>
-              {showBuilder ? "Hide email builder" : "Show email builder"}
-            </button>
-          </div>
-          {showBuilder && <TemplateBuilder key={cat} category={cat} />}
-        </>
-      )}
-
       <div className="toolbar">
-        <div className="tabs">
-          {(["all", "incoming", "backfill"] as const).map((s) => (
-            <button key={s} className={source === s ? "on" : ""} onClick={() => setSource(s)}>
-              {s === "incoming" ? "New only" : s === "backfill" ? "Backfill only" : "All leads"}
-              <span className="n">{s === "all" ? bySearch.length : bySearch.filter((l) => (s === "backfill" ? l.is_historical_backfill : !l.is_historical_backfill)).length}</span>
-            </button>
-          ))}
-        </div>
         <div className="chips">
           {FILTERS.map((x) => (
             <button key={x.id} className={`chip ${filter === x.id ? "on" : ""}`} onClick={() => setFilter(x.id)}>

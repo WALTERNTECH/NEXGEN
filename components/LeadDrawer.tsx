@@ -4,6 +4,8 @@ import { Skeleton } from "@/components/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { Story, type StoryLead, type TimelineItem } from "./Story";
+import { ContactedBox } from "./LeadList";
+import { waLink, waMessage } from "./util";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { canWhatsApp, phoneLabel, websiteOf, placeOf } from "./util";
 import { money } from "./util";
@@ -42,7 +44,7 @@ interface Detail {
 const KIND: Record<string, string> = { initial: "New-lead email", followup: "Follow-up", reply: "Your reply", correction: "“Sent in error” note" };
 
 export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const { toast, refresh, leadFocus } = useFeed();
+  const { toast, refresh, leadFocus, feed } = useFeed();
   const [d, setD] = useState<Detail | null>(null);
   const [pkind, setPkind] = useState<"initial" | "followup">("initial");
   const editing = useRef(false);
@@ -180,17 +182,35 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             </a>
             <a
               className={`bigact ${canWhatsApp(l) ? "" : "off"}`}
-              href={canWhatsApp(l) ? `https://wa.me/${waNumber(l.direct_mobile!)}` : undefined}
+              href={canWhatsApp(l) ? waLink(l, feed?.wa?.template, feed?.wa?.my_name) : undefined}
               target="_blank"
               rel="noreferrer"
             >
               <IWhatsApp />
               WhatsApp
             </a>
-            <a className={`bigact ${l.linkedin_url ? "" : "off"}`} href={l.linkedin_url ?? undefined} target="_blank" rel="noreferrer">
-              <ILinkedIn />
-              LinkedIn
-            </a>
+          </div>
+
+          <div className="card" style={{ padding: 14 }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <div className="section-t" style={{ margin: 0 }}>
+                WhatsApp message
+              </div>
+              <ContactedBox key={String(l.reached_at)} l={l} onDone={load} />
+            </div>
+            {l.direct_mobile ? (
+              <>
+                <div className="wa-bubble">{waMessage(l, feed?.wa?.template, feed?.wa?.my_name)}</div>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <a className={`btn primary ${canWhatsApp(l) ? "" : "disabled"}`} href={canWhatsApp(l) ? waLink(l, feed?.wa?.template, feed?.wa?.my_name) : undefined} target="_blank" rel="noreferrer">
+                    <IWhatsApp /> Open in WhatsApp
+                  </a>
+                  <span className="small">{canWhatsApp(l) ? "Opens the chat with this message typed in — press send, then tick Contacted." : "This number is a landline — call it instead."}</span>
+                </div>
+              </>
+            ) : (
+              <p className="small">No number yet.</p>
+            )}
           </div>
 
           <Story l={l as StoryLead} timeline={d.timeline ?? []} />

@@ -47,9 +47,6 @@ export async function GET(_: Request, { params }: Ctx) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return bad("not found", 404);
   await q(`update leads set seen_at = coalesce(seen_at, now()) where id = $1`, [id]);
-  // The checklist is always fresh when you open a lead.
-  const age = await one<{ stale: boolean }>(`select (checks_at is null or checks_at < updated_at or checks_at < now() - interval '1 hour') as stale from leads where id = $1`, [id]);
-  if (age?.stale) await verifyLead(id).catch(() => null);
   const d = await detail(id);
   return d ? json(d) : bad("not found", 404);
 }
@@ -125,6 +122,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
 export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
   const b = await body<{ action?: string; kind?: EmailKind; subject?: string; message?: string }>(req);
+  if (b.action === "reached") {
+    const on = Boolean((b as { on?: boolean }).on);
+    const l = await one<{ company_name: string }>(`update leads set reached_at = ${on ? "now()" : "null"}, updated_at = now() where id = $1 returning company_name`, [id]);
+    if (!l) return bad("not found", 404);
+    await logRun("system", true, on ? `${l.company_name}: marked as contacted` : `${l.company_name}: contacted tick removed`, { lead_id: id });
+    return json({ ok: true, ...(await detail(id)) });
+  }
   if (b.action === "gov") {
     const r = await govPhones(25_000, id);
     return json({ ok: true, result: r, ...(await detail(id)) });

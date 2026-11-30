@@ -37,6 +37,7 @@ export interface SoonEmail {
 }
 
 export interface Feed {
+  wa?: { template: string | null; my_name: string };
   sendPlans?: SendPlan[];
   soon?: SoonEmail[];
   placement?: import("./Placement").PlacementResult[];

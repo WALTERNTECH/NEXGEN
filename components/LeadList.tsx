@@ -5,12 +5,41 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, websiteOf, placeOf, money } from "./util";
+import { canWhatsApp, phoneTag, websiteOf, placeOf, money, waLink } from "./util";
+
+/** "Contacted" — tick it once you've called or messaged them. */
+export function ContactedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
+  const { refresh, toast } = useFeed();
+  const [on, setOn] = useState(Boolean(l.reached_at));
+  const [busy, setBusy] = useState(false);
+  const flip = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    const v = e.target.checked;
+    setOn(v);
+    setBusy(true);
+    try {
+      await api(`/api/leads/${l.id}`, { method: "POST", json: { action: "reached", on: v } });
+      refresh();
+      onDone?.();
+    } catch (err) {
+      setOn(!v);
+      toast((err as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className={`contacted ${on ? "on" : ""}`} onClick={(e) => e.stopPropagation()} title={l.reached_at ? `Ticked ${new Date(l.reached_at).toLocaleString()}` : "Tick once you've called or messaged them"}>
+      <input type="checkbox" checked={on} disabled={busy} onChange={flip} />
+      Contacted
+    </label>
+  );
+}
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 /** Update C: Send / Preview email, Call direct, WhatsApp, Open full case details. */
 export function ContactButtons({ l }: { l: Lead }) {
-  const { openLead, toast, refresh } = useFeed();
+  const { openLead, toast, refresh, feed } = useFeed();
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const remove = async () => {
     if (!confirm(`Delete ${l.company_name}? It disappears from NEXGEN for good${l.auto_email_sent ? " and its address stays blocked from further emails" : ""}.`)) return;
@@ -29,10 +58,10 @@ export function ContactButtons({ l }: { l: Lead }) {
       </a>
       <a
         className={`act wa ${canWhatsApp(l) ? "" : "off"}`}
-        href={canWhatsApp(l) ? `https://wa.me/${waNumber(l.direct_mobile!)}` : undefined}
+        href={canWhatsApp(l) ? waLink(l, feed?.wa?.template, feed?.wa?.my_name) : undefined}
         target="_blank"
         rel="noreferrer"
-        title="WhatsApp"
+        title="WhatsApp — opens the chat with this lead's message typed in"
         aria-label="WhatsApp"
       >
         <IWhatsApp />
@@ -293,9 +322,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     {!l.direct_email && !l.direct_mobile && <span className="muted">—</span>}
                   </td>
                   <td className="status-cell">
-                    <span className={`pill ${contactState(l).tone}`}>
-                      {contactState(l).label}
-                    </span>
+                    <ContactedBox l={l} />
                     <ContactButtons l={l} />
                   </td>
                 </tr>
@@ -341,7 +368,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
               <div className="row" style={{ gap: 6 }}>
                 {isNew(l) && <span className="pill new">NEW</span>}
                 {l.is_historical_backfill && <span className="pill gray">BACKFILL</span>}
-                <span className={`pill ${st.tone}`}>{st.label}</span>
+                <ContactedBox l={l} />
               </div>
               {l.founder_full_name && (
                 <div style={{ fontSize: 13 }}>

@@ -287,6 +287,8 @@ alter table leads add column if not exists gov_phone_checked_at timestamptz;
 alter table leads add column if not exists country text not null default 'US';
 -- Figures are in the record's own currency (USD for US records, BRL for Brazil).
 alter table leads add column if not exists currency text not null default 'USD';
+-- You ticked "Contacted" (by phone or WhatsApp).
+alter table leads add column if not exists reached_at timestamptz;
 create index if not exists leads_phone_job_idx on leads (phone_job) where phone_job is not null;
 
 -- Inbox or spam: test emails to your own seed inboxes, and which folder each one landed in.

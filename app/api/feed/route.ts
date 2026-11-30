@@ -113,6 +113,7 @@ export async function GET() {
       hunterPausedUntil: await getSetting<string>("hunter_paused_until"),
     },
     courtlistener: { pausedUntil: await searchPausedUntil().catch(() => null), searchesLeft: await searchesLeftThisHour().catch(() => null) },
+    wa: { template: await getSetting<string>("wa_template"), my_name: (await getSetting<string>("wa_my_name")) ?? "" },
     settings: { auto_send: s.auto_send, send_gap_min: s.send_gap_min, daily_limit: s.daily_limit, ingest_every_min: s.ingest_every_min, categories: s.categories },
     lastTick,
     lastIngest,

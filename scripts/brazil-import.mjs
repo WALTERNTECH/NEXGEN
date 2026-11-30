@@ -48,8 +48,15 @@ function run(cmd, args) {
     p.on("close", (c) => (c === 0 ? res() : rej(new Error(`${cmd} exited ${c}`))));
   });
 }
+async function remoteSize(url, auth) {
+  const r = await fetch(url, { method: "HEAD", headers: auth ? { Authorization: "Basic " + Buffer.from(`${auth}:`).toString("base64") } : {} }).catch(() => null);
+  return Number(r?.headers.get("content-length") ?? 0) || null;
+}
 async function download(url, file, auth) {
   const path = join(WORK, file);
+  // Already downloaded in full (e.g. by the parallel prefetch, or an earlier run)? Use it.
+  const size = await remoteSize(url, auth);
+  if (size && existsSync(path) && statSync(path).size === size) return path;
   for (let i = 1; i <= 5; i++) {
     try {
       await run("curl", ["-sS", "-L", "--fail", "-C", "-", "--retry", "5", "--retry-delay", "10", ...(auth ? ["-u", `${auth}:`] : []), "-o", path, url]);
@@ -80,7 +87,12 @@ async function latestPgfnQuarter() {
   const html = await (await fetch(PGFN_PAGE)).text();
   const qs = [...html.matchAll(/dadosabertos\.pgfn\.gov\.br\/(\d{4}_trimestre_\d{2})\//g)].map((m) => m[1]);
   if (!qs.length) throw new Error("PGFN page: no quarterly files found");
-  return qs.sort().pop();
+  // The page can list a new quarter before all its files are published: use the newest one that is complete.
+  for (const q of [...new Set(qs)].sort().reverse()) {
+    const ok = await Promise.all(["Nao_Previdenciario", "Previdenciario", "FGTS"].map(async (k) => (await fetch(`https://dadosabertos.pgfn.gov.br/${q}/Dados_abertos_${k}.zip`, { method: "HEAD" }).catch(() => null))?.ok));
+    if (ok.every(Boolean)) return q;
+  }
+  throw new Error("PGFN: no quarter has all three files");
 }
 
 const dateIso = (d) => {
@@ -191,6 +203,22 @@ async function main() {
   const t0 = Date.now();
   const [quarter, month] = await Promise.all([latestPgfnQuarter(), latestRfbMonth()]);
   log(`PGFN quarter ${quarter}; Receita Federal CNPJ month ${month}; minimum ${brl(MIN_BRL)}; up to ${MAX_LEADS} leads`);
+
+  // The government servers are slow per connection but serve different files side by side: fetch everything first.
+  const files = [
+    ...(TEST ? ["FGTS"] : ["Nao_Previdenciario", "Previdenciario", "FGTS"]).map((k) => () => download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${k}.zip`, `pgfn_${k}.zip`)),
+    ...["Municipios", "Qualificacoes"].map((n) => () => rfbFile(month, n)),
+    ...(TEST ? [1] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).flatMap((i) => [() => rfbFile(month, `Estabelecimentos${i}`), () => rfbFile(month, `Socios${i}`)]),
+  ];
+  const PAR = Number(process.env.PARALLEL ?? 8);
+  let next = 0, got = 0;
+  await Promise.all(Array.from({ length: PAR }, async () => {
+    while (next < files.length) {
+      const f = files[next++];
+      await f();
+      log(`downloaded ${++got}/${files.length}`);
+    }
+  }));
 
   const { debts, corresp } = await readPgfn(quarter);
   // The biggest debtors first; take extra because some are inactive or have no registered phone.

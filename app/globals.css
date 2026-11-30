@@ -493,3 +493,12 @@ a.cl-v:hover { color: var(--blue); text-decoration: underline; }
 .story .timeline li::before { content: ""; position: absolute; left: -5px; top: 11px; width: 8px; height: 8px; border-radius: 50%; background: #1baf7a; }
 .story .timeline li.bad::before { background: #d64545; }
 @media (max-width: 640px) { .story .story-row { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Contacted tick box */
+.contacted { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 550; color: var(--ink-2); padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; user-select: none; white-space: nowrap; background: var(--panel); }
+.contacted input { margin: 0; accent-color: #1baf7a; }
+.contacted.on { color: #0f7a53; border-color: #9fdcc4; background: #eaf8f2; }
+/* WhatsApp message preview */
+.wa-bubble { background: #e7f8dc; border: 1px solid #cdeebb; border-radius: 10px 10px 10px 2px; padding: 10px 12px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; color: #1b2a1b; }
+.btn.disabled { opacity: .45; pointer-events: none; }
+.chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 2px 8px; margin: 2px; font-size: 12px; cursor: pointer; }
