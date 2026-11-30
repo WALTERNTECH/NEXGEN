@@ -122,14 +122,14 @@ function DebtFacts({ l, r }: { l: StoryLead; r: Raw }) {
           {[
             usdText(r.approved) && `${usdText(r.approved)} approved${r.approvalDate ? ` ${fmtDate(r.approvalDate, true)}` : ""}`,
             usdText(r.guaranteed) && `${usdText(r.guaranteed)} guaranteed by the SBA`,
-            r.rate && `${r.rate}%${r.rate_kind ? ` ${r.rate_kind === "F" ? "fixed" : r.rate_kind === "V" ? "variable" : r.rate_kind}` : ""}`,
-            r.term_months && `${r.term_months}-month term`,
+            r.rate && `${Number(r.rate)}%${r.rate_kind ? ` ${r.rate_kind === "F" ? "fixed" : r.rate_kind === "V" ? "variable" : r.rate_kind}` : ""}`,
+            r.term_months && `${Number(r.term_months)}-month term`,
             r.program,
           ]
             .filter(Boolean)
             .join(" · ") || "—"}
         </Row>
-        {r.district_office && <Row k="SBA district office">{r.district_office}</Row>}
+        {r.district_office && <Row k="SBA district office">{r.district_office.toLowerCase().replace(/w/g, (c) => c.toUpperCase())}</Row>}
         <Row k="Deadline">None in the SBA file — it records the loan as charged off (written off as unpaid).</Row>
       </>
     );
