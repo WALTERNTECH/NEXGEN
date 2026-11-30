@@ -5,7 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, websiteOf } from "./util";
+import { canWhatsApp, phoneTag, websiteOf, placeOf } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 /** Update C: Send / Preview email, Call direct, WhatsApp, Open full case details. */
@@ -275,6 +275,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                       {l.company_name} {isNew(l) && <span className="pill new">NEW</span>}
                       {l.is_historical_backfill && <span className="pill gray">BACKFILL</span>}
                     </div>
+                    <div className="small muted">{placeOf(l)}</div>
                     <div className="small">
                       <span className="cat" style={{ marginRight: 8 }}>
                         <i style={{ background: CAT_COLOR[l.category] }} />
@@ -333,6 +334,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="co">{l.company_name}</div>
+                  <div className="small muted">{placeOf(l)}</div>
                   <div className="small">
                     <span className="cat" style={{ marginRight: 6 }}>
                       <i style={{ background: CAT_COLOR[l.category] }} />

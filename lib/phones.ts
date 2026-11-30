@@ -3,6 +3,7 @@ import { secret } from "./config";
 import { q } from "./db";
 import { logRun } from "./runs";
 import { baseName } from "./owners";
+import { looksLikePerson } from "./extract";
 import { norm, namesPerson, STATES, type GovContact } from "./proof";
 
 /*
@@ -20,7 +21,17 @@ import { norm, namesPerson, STATES, type GovContact } from "./proof";
  * web search or website is used. Twilio (carrier data) then only says whether it's a mobile or a landline.
  */
 
-export const GOV_PHONE_SOURCES = ["US DOT FMCSA register", "CMS NPI Registry"] as const;
+export const GOV_PHONE_SOURCES = [
+  "US DOT FMCSA register",
+  "CMS NPI Registry",
+  "Texas TDLR licence register",
+  "Washington L&I contractor register",
+  "City of Orlando business tax register",
+  "New Orleans occupational licence register",
+  "Missouri alcohol licence register",
+  "New York State DOL contractor registry",
+  "NYC Department of Buildings licence register",
+] as const;
 
 /** A title that states the person owns the business. */
 const OWNER_STATED = /\b(owner|co owner|proprietor|sole proprietor|managing member|sole member|member|general partner|partner)\b/;
@@ -171,6 +182,153 @@ async function npi(names: string[], state: string, notes: string[]): Promise<Own
   return out;
 }
 
+
+// ---------- State and city licensing registers that publish the licence holder's name and phone ----------
+
+type Row = Record<string, string | undefined>;
+interface StateSrc {
+  source: string;
+  state: string;
+  domain: string;
+  id: string;
+  /** Columns holding the business name (legal name, DBA). */
+  nameFields: string[];
+  where?: string;
+  rowOk?: (r: Row) => boolean;
+  people: (r: Row) => { name: string; title: string; owner: boolean }[];
+  phone: (r: Row) => string | null;
+}
+/** "GUERRERO MARTINEZ, CARLOS I." → "Carlos I. Guerrero Martinez" */
+const flip = (s?: string) => {
+  const v = String(s ?? "").trim();
+  if (!v) return "";
+  const parts = v.split(",");
+  return cap(parts.length > 1 ? `${parts.slice(1).join(" ")} ${parts[0]}` : v);
+};
+const person = (s?: string) => {
+  const n = flip(s);
+  return n && looksLikePerson(n) ? n : null;
+};
+
+const STATE_SOURCES: StateSrc[] = [
+  {
+    source: "Texas TDLR licence register",
+    state: "TX",
+    domain: "data.texas.gov",
+    id: "7358-krk7",
+    nameFields: ["business_name"],
+    rowOk: (r) => !r.business_city_state_zip || / TX /.test(` ${r.business_city_state_zip} `),
+    people: (r) => {
+      const p = person(r.owner_name);
+      return p ? [{ name: p, title: `Owner (Texas TDLR ${cap(r.license_type ?? "licence")} licence)`, owner: true }] : [];
+    },
+    phone: (r) => digits(r.owner_telephone) ?? digits(r.business_telephone),
+  },
+  {
+    source: "Washington L&I contractor register",
+    state: "WA",
+    domain: "data.wa.gov",
+    id: "m8qx-ubtq",
+    nameFields: ["businessname"],
+    where: "statuscode = 'A'",
+    people: (r) => {
+      const p = person(r.primaryprincipalname);
+      const sole = /sole proprietor/i.test(r.businesstypecodedesc ?? "");
+      return p ? [{ name: p, title: sole ? "Sole proprietor — owner (WA L&I contractor licence)" : `Primary principal (WA L&I contractor licence, ${r.businesstypecodedesc ?? "business"})`, owner: sole }] : [];
+    },
+    phone: (r) => digits(r.phonenumber),
+  },
+  {
+    source: "City of Orlando business tax register",
+    state: "FL",
+    domain: "data.cityoforlando.net",
+    id: "7388-4re5",
+    nameFields: ["business_name"],
+    people: (r) => {
+      const p = person(r.business_owner_name);
+      return p ? [{ name: p, title: "Business owner (City of Orlando business tax receipt)", owner: true }] : [];
+    },
+    phone: (r) => digits(r.phone),
+  },
+  {
+    source: "New Orleans occupational licence register",
+    state: "LA",
+    domain: "data.nola.gov",
+    id: "hjcd-grvu",
+    nameFields: ["businessname", "ownername"],
+    people: (r) => {
+      const p = person(r.ownername);
+      return p ? [{ name: p, title: "Owner (New Orleans occupational licence)", owner: true }] : [];
+    },
+    phone: (r) => digits(r.phonenumber),
+  },
+  ...["ezr3-ufzz", "hbmv-rqk9"].map(
+    (id): StateSrc => ({
+      source: "Missouri alcohol licence register",
+      state: "MO",
+      domain: "data.mo.gov",
+      id,
+      nameFields: ["licensee_name", "dba_name"],
+      people: (r) => {
+        const p = person(`${r.first_name ?? ""} ${r.last_name ?? ""}`);
+        return p ? [{ name: p, title: "Licensee contact (Missouri alcohol licence)", owner: false }] : [];
+      },
+      phone: (r) => digits(r.business_phone) ?? digits(r.manager_phone),
+    }),
+  ),
+  {
+    source: "New York State DOL contractor registry",
+    state: "NY",
+    domain: "data.ny.gov",
+    id: "i4jv-zkey",
+    nameFields: ["business_name"],
+    where: "business_officers is not null",
+    people: (r) =>
+      String(r.business_officers ?? "")
+        .split(/;|,|\band\b|\//i)
+        .map((x) => person(x))
+        .filter(Boolean)
+        .map((p) => ({ name: p!, title: "Business officer (NYS Dept. of Labor contractor registry)", owner: false })),
+    phone: (r) => digits(r.phone),
+  },
+  {
+    source: "NYC Department of Buildings licence register",
+    state: "NY",
+    domain: "data.cityofnewyork.us",
+    id: "t8hj-ruu2",
+    nameFields: ["business_name"],
+    people: (r) => {
+      const p = person(`${r.first_name ?? ""} ${r.last_name ?? ""}`);
+      return p ? [{ name: p, title: `Licensee — ${cap(r.license_type ?? "licence")} (NYC Dept. of Buildings)`, owner: false }] : [];
+    },
+    phone: (r) => digits(r.business_phone_number),
+  },
+];
+
+async function stateRegisters(names: string[], state: string): Promise<Owner[]> {
+  const out: Owner[] = [];
+  for (const src of STATE_SOURCES.filter((s) => s.state === state)) {
+    for (const n of names) {
+      const b = lit(n);
+      if (b.length < 3) continue;
+      const like = src.nameFields.map((f) => `upper(${f}) like '${b}%'`).join(" or ");
+      const rows = await soda<Row>(`https://${src.domain}/resource/${src.id}.json`, {
+        $where: `(${like})${src.where ? ` and ${src.where}` : ""}`,
+        $limit: "25",
+      }).catch(() => [] as Row[]);
+      for (const r of rows) {
+        if (!src.nameFields.some((f) => same(r[f] ?? "", n))) continue;
+        if (src.rowOk && !src.rowOk(r)) continue;
+        const phone = src.phone(r);
+        for (const p of src.people(r))
+          out.push({ source: src.source, url: `https://${src.domain}/d/${src.id}`, id: `${src.domain}/${src.id}`, name: p.name, title: p.title, owner: p.owner, phone });
+      }
+      if (out.length) break;
+    }
+  }
+  return out;
+}
+
 async function checkOne(l: Lead): Promise<boolean> {
   const state = stateOf(l);
   const names = [...new Set([l.is_individual ? l.dba : l.company_name, l.dba].filter(Boolean) as string[])];
@@ -179,7 +337,7 @@ async function checkOne(l: Lead): Promise<boolean> {
     return false;
   }
   const notes: string[] = [];
-  const owners = [...(await fmcsa(l, names, state, notes)), ...(await npi(names, state, notes))];
+  const owners = [...(await fmcsa(l, names, state, notes)), ...(await npi(names, state, notes)), ...(await stateRegisters(names, state))];
   // An individual debtor: the filing must be theirs.
   const fit = l.is_individual && l.founder_full_name ? owners.filter((o) => isPerson(o, l.founder_full_name!)) : owners;
   // A stated owner first, then the first officer / authorized official who filed.
@@ -189,7 +347,7 @@ async function checkOne(l: Lead): Promise<boolean> {
       ? `On a government filing (${owners[0].id}: ${owners[0].name}, ${owners[0].title}) but no phone filed`
       : notes.length
         ? [...new Set(notes)].slice(0, 2).join("; ")
-        : "Not in a government register that publishes a phone (US DOT FMCSA, CMS NPI)";
+        : "Not in a government register that publishes a phone (US DOT, CMS NPI, state licence registers)";
     await q(`update leads set gov_phone_checked_at = now(), gov_contact = $2, phone_note = $3 where id = $1`, [l.id, owners[0] ? JSON.stringify({ ...owners[0], phone: null }) : null, note]);
     return false;
   }

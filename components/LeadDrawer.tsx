@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { ChecksCard, EmailActions } from "./Checks";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
-import { canWhatsApp, phoneLabel, websiteOf } from "./util";
+import { canWhatsApp, phoneLabel, websiteOf, placeOf } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 interface EmailRow {
@@ -141,6 +141,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
               <span className={`pill ${st.tone}`}>{st.label}</span>
             </div>
             <h2>{l.company_name}</h2>
+            <div className="small" style={{ marginTop: 2 }}>{placeOf(l)}</div>
             <div className="small" style={{ marginTop: 2 }}>
               {l.distress_type} · filed {fmtDate(l.filing_date, true)}
               {days !== null ? ` · ${days} day${days === 1 ? "" : "s"} in distress` : ""}

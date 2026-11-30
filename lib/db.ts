@@ -283,6 +283,8 @@ alter table leads add column if not exists source_seen_at timestamptz;
 -- Phone numbers only from government filings: the filing that named the person, and when it was last looked up.
 alter table leads add column if not exists gov_contact jsonb;
 alter table leads add column if not exists gov_phone_checked_at timestamptz;
+-- The country the company is in (every source so far is a US government record).
+alter table leads add column if not exists country text not null default 'US';
 create index if not exists leads_phone_job_idx on leads (phone_job) where phone_job is not null;
 
 -- Inbox or spam: test emails to your own seed inboxes, and which folder each one landed in.

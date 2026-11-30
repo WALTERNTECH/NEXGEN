@@ -50,6 +50,7 @@ export interface Lead {
   biz_city?: string | null;
   biz_state?: string | null;
   biz_address?: string | null;
+  country?: string | null;
   owner_lookup_at?: string | null;
   case_summary?: string | null;
   case_notes?: { date: string | null; no: string | null; text: string }[] | null;
@@ -88,6 +89,14 @@ export function websiteOf(l: Pick<Lead, "company_domain" | "direct_email">) {
   const d = (l.company_domain || l.direct_email?.split("@")[1] || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
   if (!d || FREE_MAIL.test(d)) return null;
   return { domain: d, href: `https://${d}` };
+}
+
+const COUNTRY: Record<string, string> = { US: "United States" };
+/** "Orlando, FL · United States" */
+export function placeOf(l: Pick<Lead, "biz_city" | "biz_state" | "country">) {
+  const c = String(l.country ?? "US").toUpperCase();
+  const local = [l.biz_city, l.biz_state].filter(Boolean).join(", ");
+  return [local, COUNTRY[c] ?? c].filter(Boolean).join(" · ");
 }
 
 /** Only a mobile can be on WhatsApp. Unknown line type: allowed, but labelled as unchecked. */
