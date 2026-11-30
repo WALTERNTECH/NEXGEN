@@ -954,7 +954,7 @@ export default function SettingsPage() {
               className="input"
               type="number"
               min={1}
-              max={72}
+              max={96}
               style={{ width: 100 }}
               defaultValue={v.settings.sba_months}
               onBlur={(e) => run("months", () => api("/api/settings", { method: "PUT", json: { settings: { sba_months: Number(e.target.value) } } }), "Saved")}

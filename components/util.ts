@@ -162,6 +162,33 @@ export const GROUP_HINT: Record<Group, string> = {
   suit: "Debts taken to court to be collected — case, court and filing dates",
 };
 export const GROUP_COLOR: Record<Group, string> = { tax: "var(--tax)", debt: "var(--debt)", suit: "var(--court)" };
+/** Tax Debt split by the kind of official record it comes from. */
+export type TaxKind = "warrant" | "sales_lien" | "delinquency" | "federal_lien" | "brazil";
+export const TAX_KINDS: TaxKind[] = ["warrant", "sales_lien", "delinquency", "federal_lien", "brazil"];
+export const TAX_KIND_NAME: Record<TaxKind, string> = {
+  warrant: "State tax warrants",
+  sales_lien: "State sales & use tax liens",
+  delinquency: "State tax delinquency lists",
+  federal_lien: "Federal tax liens (IRS)",
+  brazil: "Brazil federal debt (PGFN)",
+};
+export const TAX_KIND_HINT: Record<TaxKind, string> = {
+  warrant: "New York State tax warrants filed by the Department of Taxation and Finance",
+  sales_lien: "California CDTFA sales & use tax liens (Top 500 list)",
+  delinquency: "Published state delinquent-taxpayer lists: California FTB, Delaware, South Dakota, Florida, Wyoming",
+  federal_lien: "IRS federal tax liens recorded in Florida",
+  brazil: "Federal debt in active collection on Brazil's PGFN open data",
+};
+export function taxKindOf(l: Pick<Lead, "source">): TaxKind | null {
+  const s = l.source ?? "";
+  if (s.startsWith("apify_ny")) return "warrant";
+  if (s === "cdtfa") return "sales_lien";
+  if (s.startsWith("tax_")) return "delinquency";
+  if (s === "apify_fl_ftl") return "federal_lien";
+  if (s === "pgfn") return "brazil";
+  return null;
+}
+
 export function groupOf(l: Pick<Lead, "category" | "in_court">): Group {
   if (l.in_court) return "suit";
   return l.category === "tax" ? "tax" : "debt";

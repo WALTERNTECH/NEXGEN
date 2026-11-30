@@ -134,7 +134,7 @@ export async function saveSettings(patch: Partial<Settings>) {
   next.lookback_days = clamp(next.lookback_days, 1, 60);
   next.auto_followup_days = clamp(next.auto_followup_days, 0, 60);
   next.individual_min_amount = clamp(next.individual_min_amount, 0, 10_000_000);
-  next.sba_months = clamp(next.sba_months, 1, 72);
+  next.sba_months = clamp(next.sba_months, 1, 96);
   next.tax_min_amount = clamp(next.tax_min_amount, 0, 100_000_000);
   next.apify_feeds = Array.isArray(next.apify_feeds) ? next.apify_feeds.map(String) : DEFAULT_SETTINGS.apify_feeds;
   next.apify_daily_budget = Math.min(100, Math.max(0, Math.round(Number(next.apify_daily_budget) * 100) / 100 || 0));

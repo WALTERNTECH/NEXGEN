@@ -223,7 +223,7 @@ export function sbaLoanFacts(v: (name: string) => string) {
     rate_kind: t("FixedOrVariableInterestInd") ?? t("FixedorVariableInterestInd"),
     term_months: t("TermInMonths"),
     first_disbursed: t("FirstDisbursementDate"),
-    program: t("subpgmdesc") ?? t("SubprogramDescription"),
+    program: t("ProcessingMethod") ?? t("subpgmdesc"),
     district_office: t("SBADistrictOffice"),
     collateral: t("CollateralInd"),
     chargeoff_date: t("ChargeOffDate"),

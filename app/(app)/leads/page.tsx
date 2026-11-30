@@ -7,7 +7,7 @@ import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
 import { SendRun } from "@/components/SendRun";
-import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group } from "@/components/util";
+import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group, TAX_KINDS, TAX_KIND_NAME, TAX_KIND_HINT, taxKindOf, type TaxKind } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
 type Filter = "all" | "new" | "not_contacted" | "contacted" | "agreed" | "wa_sent" | "owner" | "whatsapp" | "us" | "br";
@@ -117,6 +117,7 @@ export default function LeadsPage() {
   const { feed, search, refresh } = useFeed();
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
+  const [kind, setKind] = useState<TaxKind | "all">("all");
   const [source, setSource] = useState<Source>("all");
   const [showBuilder, setShowBuilder] = useState(true);
   const [showBackfill, setShowBackfill] = useState(false);
@@ -147,7 +148,9 @@ export default function LeadsPage() {
   const bySource = bySearch.filter((l) => (source === "all" ? true : source === "backfill" ? l.is_historical_backfill : !l.is_historical_backfill));
   const f = FILTERS.find((x) => x.id === filter)!;
   const inFilter = bySource.filter(f.test);
-  const shown = cat === "all" ? inFilter : inFilter.filter((l) => groupOf(l) === cat);
+  const inGroup = cat === "all" ? inFilter : inFilter.filter((l) => groupOf(l) === cat);
+  const shown = cat === "tax" && kind !== "all" ? inGroup.filter((l) => taxKindOf(l) === kind) : inGroup;
+  const kindCount = (k: TaxKind) => inGroup.filter((l) => taxKindOf(l) === k).length;
   const catCount = (c: Group | "all") => (c === "all" ? inFilter.length : inFilter.filter((l) => groupOf(l) === c).length);
   const unseen = all.filter(isNew).length;
   const sum = (key: "debt_amount" | "tax_debt", cur = "USD") => shown.filter((l) => (l.currency ?? "USD") === cur).reduce((s, l) => s + (Number(l[key]) || 0), 0);
@@ -169,7 +172,7 @@ export default function LeadsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>{cat === "all" ? "Leads" : GROUP_NAME[cat]}</h1>
+          <h1>{cat === "all" ? "Leads" : cat === "tax" && kind !== "all" ? TAX_KIND_NAME[kind] : GROUP_NAME[cat]}</h1>
           <p>
             {`${shown.length} lead${shown.length === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}`}
           </p>
@@ -195,7 +198,10 @@ export default function LeadsPage() {
 
       <div className="tabs" role="tablist">
         {(["all", ...GROUPS] as const).map((c) => (
-          <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? "on" : ""} onClick={() => setCat(c)} title={c === "all" ? undefined : GROUP_HINT[c]}>
+          <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? "on" : ""} onClick={() => {
+            setCat(c);
+            setKind("all");
+          }} title={c === "all" ? undefined : GROUP_HINT[c]}>
             {c !== "all" && (
               <span className="cat">
                 <i style={{ background: GROUP_COLOR[c] }} />
@@ -206,6 +212,19 @@ export default function LeadsPage() {
           </button>
         ))}
       </div>
+
+      {cat === "tax" && (
+        <div className="chips" style={{ marginBottom: 10 }}>
+          <button className={`chip ${kind === "all" ? "on" : ""}`} onClick={() => setKind("all")}>
+            All tax records <span className="n">{inGroup.length}</span>
+          </button>
+          {TAX_KINDS.filter((k) => kindCount(k) > 0).map((k) => (
+            <button key={k} className={`chip ${kind === k ? "on" : ""}`} onClick={() => setKind(k)} title={TAX_KIND_HINT[k]}>
+              {TAX_KIND_NAME[k]} <span className="n">{kindCount(k)}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="toolbar">
         <div className="chips">
