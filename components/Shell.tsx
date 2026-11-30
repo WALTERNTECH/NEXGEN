@@ -67,9 +67,6 @@ function Frame({ children }: { children: React.ReactNode }) {
               <span className={`dot ${h?.courtlistener ? "ok" : "off"}`} /> CourtListener
             </div>
             <div>
-              <span className={`dot ${h?.bettercontact ? "ok" : "off"}`} /> BetterContact
-            </div>
-            <div>
               <span className={`dot ${h?.mailbox ? "ok" : "off"}`} /> Mailbox
             </div>
             <div>

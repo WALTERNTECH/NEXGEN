@@ -23,6 +23,8 @@ const OWNERISH = /owner|founder|ceo|chief executive|president|managing (member|p
 // ---------------- Hunter.io ----------------
 
 async function hunter<T>(path: string, params: Record<string, string>): Promise<T | null> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search.
+  if (path) return null;
   const key = await secret("HUNTER_API_KEY");
   if (!key) return null;
   const u = new URL(`https://api.hunter.io/v2/${path}`);
@@ -78,6 +80,8 @@ interface SerperResult {
 }
 
 export async function serper(q: string): Promise<SerperResult | null> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search.
+  if (q) return null;
   const key = await secret("SERPER_API_KEY");
   if (!key) return null;
   const pausedUntil = await getSetting<string>("serper_paused_until");

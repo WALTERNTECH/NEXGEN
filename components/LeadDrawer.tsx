@@ -286,7 +286,16 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
                 </div>
               </div>
             )}
-            {!edit && canFind && (
+            {!edit && !l.direct_mobile && (
+              <div className="row" style={{ marginTop: 12 }}>
+                <button className="btn" disabled={busy === "gov"} onClick={() => act("gov", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "gov" } }), "Government registers checked")}>
+                  <IUserSearch />
+                  {busy === "gov" ? "Checking government registers…" : "Check government registers"}
+                </button>
+                <span className="small">{l.phone_note ?? "Looks for the owner's number in US DOT (FMCSA) and CMS NPI filings."}</span>
+              </div>
+            )}
+            {false && !edit && canFind && (
               <div className="row" style={{ marginTop: 12 }}>
                 <button className="btn" disabled={busy === "enrich"} onClick={() => act("enrich", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "enrich" } }), "Looking up contact details…")}>
                   <IUserSearch />
@@ -295,7 +304,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
                 <span className="small">{l.is_historical_backfill ? "Backfill leads are never enriched automatically — this uses BetterContact credits for this one lead." : "Searches BetterContact for this person's email and mobile."}</span>
               </div>
             )}
-            {!edit && !l.founder_full_name && !l.direct_email && (
+            {false && !edit && !l.founder_full_name && !l.direct_email && (
               <div style={{ marginTop: 12 }}>
                 <div className="row">
                   <button

@@ -419,6 +419,8 @@ interface LeadRow extends LeadVars {
  * only through an explicit "Enrich now" on that one lead (onlyId).
  */
 export async function enrichPending(only?: string | string[]): Promise<string> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search.
+  if (only !== null) return "email lookups are removed — owner numbers come from government filings";
   const ids = only === undefined ? null : Array.isArray(only) ? only : [only];
   if (!(await secret("BETTERCONTACT_API_KEY"))) return "no BetterContact key";
   if (!only && (await bcPaused())) return "paused (no credits)";
@@ -520,6 +522,8 @@ export async function applyEnrichment(res: BcResult, via: "webhook" | "poll"): P
 }
 
 export async function pollEnrichment(): Promise<string> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search.
+  return "removed";
   if (!(await secret("BETTERCONTACT_API_KEY"))) return "no key";
   const jobs = await q<{ bc_job_id: string; started: string }>(
     `select bc_job_id, min(enrich_started_at) as started from leads
@@ -644,6 +648,8 @@ async function setFoundEmail(
  * Most promising first: an owner already named, then the largest amount owed, then the newest filing.
  */
 export async function findOwners(onlyId?: string, budgetMs = 20_000, opts: { batch?: number; concurrency?: number } = {}): Promise<string> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search. The owner now comes from the government filing itself (lib/phones.ts).
+  if (budgetMs >= 0) return "removed — owners come from government filings";
   const t0 = Date.now();
   const s = await getSettings();
   const batch = opts.batch ?? 8;
@@ -1253,14 +1259,9 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("state tax lists", () => importStateTaxes());
   await step("apify liens", () => runApifyFeeds());
   await step("bank defaults", () => importSba(Math.max(5_000, 25_000 - (Date.now() - t0))));
-  await step("research", () => findOwners(undefined, Math.max(5_000, 45_000 - (Date.now() - t0)), { batch: 8, concurrency: 4 }));
-  await step("enrich", () => enrichPending());
-  await step("poll", () => pollEnrichment());
-  await step("backfill", () => processBackfill(Math.max(3_000, 40_000 - (Date.now() - t0))));
-  await step("proof", () => provePending(Date.now() - t0 > 70_000 ? 8_000 : 22_000));
   await step("checks", () => verifyPending(8_000));
   await step("pacer", () => buyFigures(6_000));
-  await step("phones", () => govPhones(8_000));
+  await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
   await step("autoQueue", () => autoQueue());
   await step("send", () => processQueue());

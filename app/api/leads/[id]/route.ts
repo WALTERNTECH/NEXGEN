@@ -3,6 +3,7 @@ import { q, one } from "@/lib/db";
 import { LEAD_COLS } from "@/lib/leads";
 import { splitFullName } from "@/lib/extract";
 import { queueEmail, processQueue, enrichPending, refreshDetails, findOwners, deleteLeads, type EmailKind } from "@/lib/pipeline";
+import { govPhones } from "@/lib/phones";
 import { getSettings, getTemplate, mailboxFor, type Category } from "@/lib/config";
 import { render } from "@/lib/render";
 import { sendMail } from "@/lib/mailer";
@@ -118,6 +119,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
 export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
   const b = await body<{ action?: string; kind?: EmailKind; subject?: string; message?: string }>(req);
+  if (b.action === "gov") {
+    const r = await govPhones(25_000, id);
+    return json({ ok: true, result: r, ...(await detail(id)) });
+  }
   if (b.action === "enrich") {
     const l = await one<{ founder_last_name: string | null }>(
       `update leads set status = 'discovered', bc_job_id = null where id = $1 and status in ('discovered','enrichment_failed','not_enriched_backfill','pending_details') returning founder_last_name`,

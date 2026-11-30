@@ -125,6 +125,8 @@ async function oregon(company: string): Promise<OwnerHit | null> {
 
 // ---- OpenCorporates (paid for commercial use): officers in any state ----
 async function openCorporates(company: string, state: string | null): Promise<OwnerHit | null> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search.
+  if (company) return null;
   const token = await secret("OPENCORPORATES_API_KEY");
   if (!token) return null;
   const params = new URLSearchParams({ q: company, api_token: token, per_page: "10", inactive: "false" });

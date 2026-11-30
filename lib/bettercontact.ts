@@ -31,10 +31,9 @@ export interface BcResult {
   data?: BcItem[];
 }
 
-async function key() {
-  const k = await secret("BETTERCONTACT_API_KEY");
-  if (!k) throw new Error("BetterContact API key is not set");
-  return k;
+async function key(): Promise<string> {
+  // Removed: NEXGEN uses only government records for contacts — no email finders, data brokers or web search.
+  throw new Error("BetterContact is removed — contacts come only from government records");
 }
 
 /** Start an async enrichment. Returns the request id. Falls back to email-only when the phone add-on is missing. */

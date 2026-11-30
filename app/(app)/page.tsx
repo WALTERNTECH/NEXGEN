@@ -27,7 +27,7 @@ export default function Overview() {
   if (!feed) return error ? <div className="notice">{error}</div> : <Skeleton />;
   const s = feed.stats;
   const h = feed.health;
-  const setupMissing = [!h.courtlistener && "CourtListener key", !h.bettercontact && "BetterContact key", !h.mailbox && "mailbox"].filter(Boolean);
+  const setupMissing = [!h.courtlistener && "CourtListener key", !h.mailbox && "mailbox"].filter(Boolean);
   const perDay = feed.perDay.map((d) => ({ day: d.day, v: d.court + d.tax + d.debt }));
 
   return (
@@ -62,12 +62,9 @@ export default function Overview() {
 
       {feed.pipeline && (
         <div className="notice info">
-          Showing only complete leads — a company and a verified email{feed.settings ? "" : ""}. Behind the scenes: {feed.pipeline.scanned} filings scanned,{" "}
+          Showing leads with exact figures and the owner's number from a government filing (or an email found earlier). Behind the scenes: {feed.pipeline.scanned} filings scanned,{" "}
           {feed.pipeline.researching} being researched, {feed.pipeline.no_contact} with no findable email yet
           {feed.pipeline.below_minimum ? `, ${feed.pipeline.below_minimum} individuals under the minimum amount` : ""}.
-          {feed.credits?.betterContact ? ` BetterContact credits left: ${Math.floor(feed.credits.betterContact.left)}.` : ""}
-          {feed.credits?.betterContactPaused ? " BetterContact is paused until credits are added." : ""}
-          {feed.credits?.hunterPausedUntil && Date.parse(feed.credits.hunterPausedUntil) > Date.now() ? " Hunter.io free searches are used up for this month." : ""}
         </div>
       )}
 

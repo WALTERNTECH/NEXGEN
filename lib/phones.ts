@@ -3,19 +3,30 @@ import { secret } from "./config";
 import { q } from "./db";
 import { logRun } from "./runs";
 import { baseName } from "./owners";
-import { norm, namesPerson, isOwnerTitle, STATES, type GovContact } from "./proof";
+import { norm, namesPerson, STATES, type GovContact } from "./proof";
 
 /*
- * Phone numbers come ONLY from government filings the company made itself, which by law must name the people who
- * run it and how to reach them, and which the agency publishes:
- *   US DOT FMCSA register (form MCS-150) — every trucking / transport company: its officers, phone and cell phone.
- *   CMS NPI Registry (NPPES)             — every healthcare provider: its authorized official's name, title and phone.
- * A number is attached to a lead only when the filing is for the same company (same name, same state) AND names the
- * lead's own person beside it. No data broker, enrichment tool or website is ever used for a number.
- *  Twilio Lookup (carrier data) then only says whether the number is a mobile, landline or VoIP — it never supplies one.
+ * NEXGEN's contacts: the OWNER's phone number, only from government filings that state the person owns the company.
+ *   US DOT FMCSA register (form MCS-150, every trucking / transport company, published daily):
+ *     - sole proprietor ("INDIVIDUAL"): the filer IS the owner — their name and phone
+ *     - partnership: the officers listed are the partners, i.e. the owners
+ *     - corporation / LLC: the filing only says "company officer", so that officer counts only when a state business
+ *       registry lists the same person as owner / member / partner (Connecticut, Oregon publish titles)
+ *   CMS NPI Registry (every healthcare provider): the authorized official, only when their filed title is Owner,
+ *     Member, Partner or Proprietor. Manager, CEO, President, CFO… are not owners and are never used.
+ * A number is used only when the filing is for the same company in the same state. No data broker, enrichment tool,
+ * web search or website is used. Twilio (carrier data) then only says whether it's a mobile or a landline.
  */
 
 export const GOV_PHONE_SOURCES = ["US DOT FMCSA register", "CMS NPI Registry"] as const;
+
+/** A title that states the person owns the business. */
+const OWNER_STATED = /\b(owner|co owner|proprietor|sole proprietor|managing member|sole member|member|general partner|partner)\b/;
+export const statesOwner = (t: string) => {
+  const n = ` ${norm(t)} `;
+  return OWNER_STATED.test(n) && !/\b(board|registered agent|agent|organizer|incorporator|limited partner)\b/.test(n);
+};
+const CORPORATE = /\b(inc|incorporated|corp|corporation|llc|l l c|ltd|limited|lp|llp|pllc|pc|co|company)\b/;
 
 type Lead = {
   id: string;
@@ -37,161 +48,194 @@ const digits = (s: string | null | undefined) => {
   const d = String(s ?? "").replace(/\D/g, "");
   return d.length === 11 && d.startsWith("1") ? d.slice(1) : d.length === 10 ? d : null;
 };
-const title = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const cap = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\s+/g, " ").trim();
 const stateOf = (l: Lead) => {
   const st = (l.biz_state ?? (l.court_id ? String(l.court_id).slice(0, 2) : "") ?? "").toLowerCase();
   return STATES[st] ? st.toUpperCase() : null;
 };
+const lit = (s: string) => baseName(s).trim().replace(/'/g, "''");
+const split = (full: string) => {
+  const p = norm(full).split(" ").filter(Boolean);
+  return { first: p[0] ?? "", last: p[p.length - 1] ?? "" };
+};
+const isPerson = (o: Owner, name: string) => {
+  const { first, last } = split(name);
+  return namesPerson(norm(o.name), first, last);
+};
 
-interface Found extends GovContact {
-  /** The filing names a different person than the lead's — not used, just noted. */
-  other?: boolean;
+async function soda<T>(url: string, params: Record<string, string>): Promise<T[]> {
+  const u = new URL(url);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
+  if (!r.ok) throw new Error(`${u.hostname} ${r.status}`);
+  return (await r.json()) as T[];
 }
 
-/** US DOT FMCSA register (data.transportation.gov, refreshed daily): company officers + phone from form MCS-150. */
-async function fmcsa(l: Lead, names: string[], state: string): Promise<Found[]> {
-  const out: Found[] = [];
+interface Owner extends GovContact {}
+
+/** State business registries that publish each principal's title (government data portals). */
+async function registryOwners(company: string, state: string): Promise<{ name: string; title: string; source: string }[]> {
+  const b = lit(company);
+  if (b.length < 3) return [];
+  if (state === "CT") {
+    const biz = await soda<{ id?: string; accountnumber?: string; name: string }>("https://data.ct.gov/resource/n7gp-d28j.json", { $where: `upper(name) like '${b}%'`, $limit: "10" });
+    const hit = biz.find((x) => same(x.name, company));
+    const id = hit?.id ?? hit?.accountnumber;
+    if (!id) return [];
+    const ps = await soda<{ firstname?: string; lastname?: string; designation?: string }>("https://data.ct.gov/resource/ka36-64k6.json", { business_id: id, $limit: "20" });
+    return ps.filter((p) => p.lastname).map((p) => ({ name: cap(`${p.firstname ?? ""} ${p.lastname}`), title: cap(p.designation || "Principal"), source: "Connecticut business registry" }));
+  }
+  if (state === "OR") {
+    const rows = await soda<{ business_name: string; associated_name_type?: string; first_name?: string; last_name?: string }>("https://data.oregon.gov/resource/tckn-sxa6.json", { $where: `upper(business_name) like '${b}%'`, $limit: "40" });
+    return rows
+      .filter((x) => same(x.business_name, company) && x.last_name)
+      .map((x) => ({ name: cap(`${x.first_name ?? ""} ${x.last_name}`), title: cap(x.associated_name_type ?? "Officer"), source: "Oregon business registry" }));
+  }
+  return [];
+}
+
+/** US DOT FMCSA register: owners it states (sole proprietor, partners) and corporate officers a state registry confirms as owners. */
+async function fmcsa(l: Lead, names: string[], state: string, notes: string[]): Promise<Owner[]> {
+  const out: Owner[] = [];
+  const corporateLead = !l.is_individual && CORPORATE.test(norm(l.company_name));
   for (const n of names) {
-    const b = baseName(n).trim().replace(/'/g, "''");
+    const b = lit(n);
     if (b.length < 3) continue;
-    const u = new URL("https://data.transportation.gov/resource/az4n-8mr2.json");
-    u.searchParams.set("$select", "dot_number,legal_name,dba_name,phy_state,phone,cell_phone,company_officer_1,company_officer_2,status_code,mcs150_date");
-    u.searchParams.set("$where", `phy_state = '${state}' and (upper(legal_name) like '${b}%' or upper(dba_name) like '${b}%')`);
-    u.searchParams.set("$limit", "20");
-    const r = await fetch(u, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
-    if (!r.ok) throw new Error(`FMCSA ${r.status}`);
-    const rows = (await r.json()) as Record<string, string | undefined>[];
+    const rows = await soda<Record<string, string | undefined>>("https://data.transportation.gov/resource/az4n-8mr2.json", {
+      $select: "dot_number,legal_name,dba_name,business_org_desc,phone,cell_phone,company_officer_1,company_officer_2,status_code",
+      $where: `phy_state = '${state}' and (upper(legal_name) like '${b}%' or upper(dba_name) like '${b}%')`,
+      $limit: "25",
+    });
     for (const row of rows) {
-      if (!(same(row.legal_name ?? "", n) || same(row.dba_name ?? "", n))) continue;
-      if (row.status_code && row.status_code !== "A") continue; // inactive registration
+      if (row.status_code && row.status_code !== "A") continue;
+      const byLegal = same(row.legal_name ?? "", n);
+      const byDba = same(row.dba_name ?? "", n);
+      if (!byLegal && !byDba) continue;
       const phone = digits(row.cell_phone) ?? digits(row.phone);
+      const id = `USDOT ${row.dot_number}`;
       const url = `https://safer.fmcsa.dot.gov/query.asp?searchtype=ANY&query_type=queryCarrierSnapshot&query_param=USDOT&query_string=${row.dot_number}`;
-      const officers = [row.company_officer_1, row.company_officer_2].map((x) => (x ?? "").trim()).filter(Boolean);
-      officers.forEach((o, i) => {
-        const mine = namesPerson(norm(o), l.founder_first_name, l.founder_last_name);
-        out.push({
-          source: "US DOT FMCSA register",
-          url,
-          id: `USDOT ${row.dot_number}`,
-          name: title(o),
-          // The first officer on the filing is the one who runs it; the second is only shown to work there.
-          title: i === 0 ? "company officer on its DOT registration" : "second officer on its DOT registration",
-          owner: i === 0,
-          phone,
-          other: !mine,
-        });
-      });
+      const org = String(row.business_org_desc ?? "").toUpperCase();
+      const officers = [row.company_officer_1, row.company_officer_2].map((x) => cap(x ?? "")).filter(Boolean);
+      const base = { source: "US DOT FMCSA register", url, id, phone };
+      if (org === "INDIVIDUAL") {
+        // A sole proprietorship can't be a corporation: an Inc./LLC lead matching someone's trade name is a different business.
+        if (corporateLead) {
+          notes.push(`${id} is a sole proprietor (${cap(row.legal_name ?? "")}) using the name — not this ${l.company_name}`);
+          continue;
+        }
+        out.push({ ...base, name: cap(row.legal_name ?? officers[0] ?? ""), title: "Sole proprietor (owner) — US DOT filing", owner: true });
+      } else if (org === "PARTNERSHIP" && byLegal) {
+        for (const o of officers) out.push({ ...base, name: o, title: "Partner (owner) — US DOT filing", owner: true });
+      } else if (byLegal) {
+        // Corporation / LLC: officers only. An owner only if a state registry lists the same person as owner/member/partner.
+        const reg = officers.length ? await registryOwners(n, state).catch(() => []) : [];
+        let any = false;
+        for (const o of officers) {
+          const r = reg.find((p) => statesOwner(p.title) && namesPerson(norm(p.name), split(o).first, split(o).last));
+          if (r) {
+            out.push({ ...base, name: o, title: `${r.title} (${r.source}); officer on its US DOT filing`, owner: true });
+            any = true;
+          }
+        }
+        if (!any && officers.length)
+          notes.push(`${id} lists ${officers.join(" and ")} as officer${officers.length > 1 ? "s" : ""} — no government record states ${officers.length > 1 ? "they own" : "they own"} it`);
+      }
     }
     if (out.length) break;
   }
   return out;
 }
 
-/** CMS NPI Registry (NPPES API): the organisation's authorized official — name, title and phone. */
-async function npi(l: Lead, names: string[], state: string): Promise<Found[]> {
-  const out: Found[] = [];
+/** CMS NPI Registry: the authorized official, only when the filed title states ownership. */
+async function npi(names: string[], state: string, notes: string[]): Promise<Owner[]> {
+  const out: Owner[] = [];
   for (const n of names) {
     const b = baseName(n).trim();
     if (b.length < 3) continue;
     const u = new URL("https://npiregistry.cms.hhs.gov/api/");
-    u.searchParams.set("version", "2.1");
-    u.searchParams.set("enumeration_type", "NPI-2");
-    u.searchParams.set("organization_name", `${b}*`);
-    u.searchParams.set("state", state);
-    u.searchParams.set("limit", "20");
+    for (const [k, v] of Object.entries({ version: "2.1", enumeration_type: "NPI-2", organization_name: `${b}*`, state, limit: "20" })) u.searchParams.set(k, v);
     const r = await fetch(u, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
     if (!r.ok) throw new Error(`NPI Registry ${r.status}`);
     const j = (await r.json()) as { results?: { number: string; basic?: Record<string, string> }[] };
     for (const row of j.results ?? []) {
       const bsc = row.basic ?? {};
       if (!same(bsc.organization_name ?? "", n) || (bsc.status && bsc.status !== "A")) continue;
-      const name = [bsc.authorized_official_first_name, bsc.authorized_official_last_name].filter(Boolean).join(" ").trim();
+      const name = cap([bsc.authorized_official_first_name, bsc.authorized_official_last_name].filter(Boolean).join(" "));
+      const t = cap(bsc.authorized_official_title_or_position ?? "Authorized official");
       if (!name) continue;
-      const t = bsc.authorized_official_title_or_position ?? "authorized official";
-      out.push({
-        source: "CMS NPI Registry",
-        url: `https://npiregistry.cms.hhs.gov/provider-view/${row.number}`,
-        id: `NPI ${row.number}`,
-        name: title(name),
-        title: title(t),
-        owner: isOwnerTitle(t),
-        phone: digits(bsc.authorized_official_telephone_number),
-        other: !namesPerson(norm(name), l.founder_first_name, l.founder_last_name),
-      });
+      if (!statesOwner(t)) {
+        notes.push(`NPI ${row.number} lists ${name} as ${t} — not stated as the owner`);
+        continue;
+      }
+      out.push({ source: "CMS NPI Registry", url: `https://npiregistry.cms.hhs.gov/provider-view/${row.number}`, id: `NPI ${row.number}`, name, title: `${t} — CMS NPI filing`, owner: true, phone: digits(bsc.authorized_official_telephone_number) });
     }
     if (out.length) break;
   }
   return out;
 }
 
-/**
- * One step: look up a few leads in the government registers. A number is attached only when the filing names the
- * lead's own person. If the lead has no person yet, the filing's officer becomes the person (it's an official record).
- */
-export async function govPhones(budgetMs = 8_000): Promise<string> {
+async function checkOne(l: Lead): Promise<boolean> {
+  const state = stateOf(l);
+  const names = [...new Set([l.is_individual ? l.dba : l.company_name, l.dba].filter(Boolean) as string[])];
+  if (!state || !names.length) {
+    await q(`update leads set gov_phone_checked_at = now(), phone_note = 'No state on record to search the government registers' where id = $1`, [l.id]);
+    return false;
+  }
+  const notes: string[] = [];
+  const owners = [...(await fmcsa(l, names, state, notes)), ...(await npi(names, state, notes))];
+  // An individual debtor: the filing must be theirs.
+  const fit = l.is_individual && l.founder_full_name ? owners.filter((o) => isPerson(o, l.founder_full_name!)) : owners;
+  const pick = fit.find((o) => o.phone);
+  if (!pick) {
+    const note = owners.length
+      ? `Owner on government filing (${owners[0].id}: ${owners[0].name}) but no phone filed`
+      : notes.length
+        ? notes.slice(0, 2).join("; ")
+        : "Not in a government register that states the owner and publishes a phone (US DOT FMCSA, CMS NPI)";
+    await q(`update leads set gov_phone_checked_at = now(), gov_contact = $2, phone_note = $3 where id = $1`, [l.id, owners[0] ? JSON.stringify({ ...owners[0], phone: null }) : null, note]);
+    return false;
+  }
+  const { first, last } = split(pick.name);
+  const prev = l.founder_full_name && !isPerson(pick, l.founder_full_name) ? `previous contact ${l.founder_full_name} replaced by the owner on the government filing` : null;
+  const contact: GovContact = { source: pick.source, url: pick.url, name: pick.name, title: pick.title, phone: pick.phone, owner: true, id: pick.id };
+  await q(
+    `update leads set gov_contact = $2, gov_phone_checked_at = now(),
+       direct_mobile = $3, phone_source = $4, phone_owner_match = 'CONFIRMED', phone_line_type = null, phone_checked_at = null,
+       phone_note = $5, founder_full_name = $6, founder_first_name = $7, founder_last_name = $8, founder_title = $9, founder_source = $4,
+       owner_lookup_note = case when $10::text is null then owner_lookup_note else concat_ws(' · ', owner_lookup_note, $10::text) end,
+       checks_at = null, updated_at = now()
+     where id = $1`,
+    [l.id, JSON.stringify(contact), pick.phone, pick.source, `Owner's number as filed with the ${pick.source} (${pick.id}): ${pick.name}, ${pick.title}`,
+     pick.name, cap(first), cap(last), pick.title, prev],
+  );
+  await logRun("enrich", true, `${l.company_name}: owner ${pick.name} and number from the ${pick.source} (${pick.id})`, { lead_id: l.id });
+  return true;
+}
+
+/** One step: cross-check a batch of companies against the government registers (every scanned company, not only those with an email). */
+export async function govPhones(budgetMs = 12_000, onlyId?: string): Promise<string> {
   const t0 = Date.now();
   const rows = await q<Lead>(
     `select id, company_name, dba, is_individual, biz_state, court_id, founder_full_name, founder_first_name, founder_last_name from leads
-      where coalesce(source,'') <> 'test' and direct_mobile is null and status <> 'unsubscribed'
-        and (gov_phone_checked_at is null or gov_phone_checked_at < now() - interval '30 days')
-        and (coalesce(debt_amount, 0) > 0 or coalesce(tax_debt, 0) > 0)
-      order by (direct_email is not null) desc, gov_phone_checked_at asc nulls first, created_at desc limit 12`,
+      where ${onlyId ? "id = $1" : `coalesce(source,'') <> 'test' and direct_mobile is null and status <> 'unsubscribed'
+        and (gov_phone_checked_at is null or gov_phone_checked_at < now() - interval '30 days')`}
+      order by (coalesce(debt_amount, 0) > 0 or coalesce(tax_debt, 0) > 0) desc, gov_phone_checked_at asc nulls first, created_at desc limit 24`,
+    onlyId ? [onlyId] : [],
   );
   let checked = 0;
   let found = 0;
-  for (const l of rows) {
+  for (let i = 0; i < rows.length; i += 4) {
     if (Date.now() - t0 > budgetMs) break;
-    const state = stateOf(l);
-    const names = [...new Set([l.is_individual ? l.dba : l.company_name, l.dba].filter(Boolean) as string[])];
-    if (!state || !names.length) {
-      await q(`update leads set gov_phone_checked_at = now() where id = $1`, [l.id]);
-      checked++;
-      continue;
-    }
-    let hits: Found[];
-    try {
-      hits = [...(await fmcsa(l, names, state)), ...(await npi(l, names, state))];
-    } catch (e) {
-      await logRun("enrich", false, `Government phone lookup paused: ${(e as Error).message}`);
+    const res = await Promise.allSettled(rows.slice(i, i + 4).map(checkOne));
+    const err = res.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    checked += res.filter((r) => r.status === "fulfilled").length;
+    found += res.filter((r) => r.status === "fulfilled" && r.value).length;
+    if (err) {
+      await logRun("enrich", false, `Government registers didn't answer: ${(err.reason as Error)?.message ?? err.reason}`);
       break;
     }
-    checked++;
-    const hasPerson = Boolean(l.founder_first_name && l.founder_last_name);
-    // The lead's own person, named in a filing that gives a number.
-    let pick = hits.find((h) => !h.other && h.phone);
-    // No person on the lead yet: the filing's officer (who runs it) is an official record of who to contact.
-    if (!pick && !hasPerson) pick = hits.find((h) => h.owner && h.phone);
-    if (pick) {
-      const [first, ...rest] = pick.name.split(" ");
-      const contact: GovContact = { source: pick.source, url: pick.url, name: pick.name, title: pick.title, phone: pick.phone, owner: pick.owner, id: pick.id };
-      await q(
-        `update leads set gov_contact = $2, gov_phone_checked_at = now(),
-           direct_mobile = $3, phone_source = $4, phone_owner_match = 'CONFIRMED', phone_line_type = null, phone_checked_at = null,
-           phone_note = $5,
-           founder_full_name = coalesce(founder_full_name, $6), founder_first_name = coalesce(founder_first_name, $7),
-           founder_last_name = coalesce(founder_last_name, $8), founder_title = coalesce(founder_title, $9),
-           founder_source = coalesce(founder_source, $4),
-           proof = null, checks_at = null, updated_at = now()
-         where id = $1 and direct_mobile is null`,
-        [l.id, JSON.stringify(contact), pick.phone, pick.source, `Filed by the company with the ${pick.source} (${pick.id}): ${pick.name}, ${pick.title}`,
-         pick.name, first, rest.pop() ?? null, pick.source === "US DOT FMCSA register" ? (pick.owner ? "Company officer (US DOT filing)" : "Second officer (US DOT filing)") : title(pick.title)],
-      );
-      await logRun("enrich", true, `${l.company_name}: number from the ${pick.source} (${pick.id}) — filed for ${pick.name}`, { lead_id: l.id });
-      found++;
-    } else {
-      const other = hits.find((h) => h.other);
-      await q(`update leads set gov_phone_checked_at = now(), gov_contact = $2, phone_note = $3 where id = $1`, [
-        l.id,
-        hits[0] ? JSON.stringify({ ...hits[0], phone: null }) : null,
-        hits.length
-          ? other
-            ? `The ${other.source} (${other.id}) names ${other.name}, not ${l.founder_full_name} — no number used`
-            : `On the ${hits[0].source} (${hits[0].id}) but no number filed`
-          : "Not in a government register that publishes numbers (DOT FMCSA, CMS NPI)",
-      ]);
-    }
   }
-  return `${checked} checked in government registers, ${found} number${found === 1 ? "" : "s"} found`;
+  return `${checked} companies checked in government registers, ${found} owner number${found === 1 ? "" : "s"} found`;
 }
 
 const lineWord = (t?: string | null) => (t ? t.toLowerCase().replace("nonfixedvoip", "voip").replace("fixedvoip", "voip") : null);
