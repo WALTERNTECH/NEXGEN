@@ -194,12 +194,16 @@ async function checkOne(l: Lead): Promise<boolean> {
     return false;
   }
   const { first, last } = split(pick.name);
-  const prev = l.founder_full_name && !isPerson(pick, l.founder_full_name) ? `previous contact ${l.founder_full_name} replaced by the person on the government filing` : null;
+  const prev = l.founder_full_name && !isPerson(pick, l.founder_full_name) ? `previous contact ${l.founder_full_name} replaced by the person on the government filing (their email set aside)` : null;
   const contact: GovContact = { source: pick.source, url: pick.url, name: pick.name, title: pick.title, phone: pick.phone, owner: pick.owner, id: pick.id };
   await q(
     `update leads set gov_contact = $2, gov_phone_checked_at = now(),
        direct_mobile = $3, phone_source = $4, phone_owner_match = $11, phone_line_type = null, phone_checked_at = null,
-       phone_note = $5, founder_full_name = $6, founder_first_name = $7, founder_last_name = $8, founder_title = $9, founder_source = $4,
+       phone_note = $5,
+       -- The email belonged to the previous contact: never send to it under the new person's name.
+       direct_email = case when $10::text is null then direct_email else null end,
+       email_status = case when $10::text is null then email_status else null end,
+       founder_full_name = $6, founder_first_name = $7, founder_last_name = $8, founder_title = $9, founder_source = $4,
        owner_lookup_note = case when $10::text is null then owner_lookup_note else concat_ws(' · ', owner_lookup_note, $10::text) end,
        checks_at = null, updated_at = now()
      where id = $1`,
