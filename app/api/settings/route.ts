@@ -272,7 +272,12 @@ export async function PUT(req: Request) {
         const c = cleanKey(k as SecretName, String(v));
         if (k === "COURTLISTENER_API_KEY" && !/^[0-9a-f]{40}$/i.test(c))
           return bad(`That isn't a CourtListener token. On courtlistener.com → Profile → Developer Tools → "Your API Token", copy just the 40-character code (letters a–f and numbers) and paste only that.`);
-        if (c.length < 12 || c.length > 200 || /process\.env|fetch\(|https?:|[{}()<>]/i.test(c))
+        // Meta access tokens are long (often 200–400 characters) and start with "EAA".
+        if (k === "WHATSAPP_ACCESS_TOKEN" && !/^EAA[A-Za-z0-9_-]{30,1500}$/.test(c))
+          return bad(`That isn't a Meta access token. On the WhatsApp API Setup page press "Generate token" (or a system user's "Generate new token") and copy the whole token — it starts with EAA.`);
+        if ((k === "WHATSAPP_PHONE_NUMBER_ID" || k === "WHATSAPP_WABA_ID") && !/^\d{8,25}$/.test(c))
+          return bad(`That should be the long number shown on the WhatsApp API Setup page (digits only), e.g. "Phone Number ID" or "Messaging account ID".`);
+        if (k !== "WHATSAPP_ACCESS_TOKEN" && (c.length < 12 || c.length > 200 || /process\.env|fetch\(|https?:|[{}()<>]/i.test(c)))
           return bad(`That doesn't look like an API key (it's ${c.length} characters and looks like ${/process\.env|fetch\(/i.test(c) ? "example code" : "other text"}). Copy only the key itself and paste it here.`);
       }
       await saveSecret(k as SecretName, v ? String(v) : null);
