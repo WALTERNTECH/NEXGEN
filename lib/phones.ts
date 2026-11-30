@@ -66,7 +66,7 @@ const isPerson = (o: Owner, name: string) => {
 async function soda<T>(url: string, params: Record<string, string>): Promise<T[]> {
   const u = new URL(url);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  const r = await fetch(u, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
+  const r = await fetch(u, { signal: AbortSignal.timeout(25_000), cache: "no-store" });
   if (!r.ok) throw new Error(`${u.hostname} ${r.status}`);
   return (await r.json()) as T[];
 }
@@ -190,7 +190,7 @@ async function checkOne(l: Lead): Promise<boolean> {
     const note = owners.length
       ? `Owner on government filing (${owners[0].id}: ${owners[0].name}) but no phone filed`
       : notes.length
-        ? notes.slice(0, 2).join("; ")
+        ? [...new Set(notes)].slice(0, 2).join("; ")
         : "Not in a government register that states the owner and publishes a phone (US DOT FMCSA, CMS NPI)";
     await q(`update leads set gov_phone_checked_at = now(), gov_contact = $2, phone_note = $3 where id = $1`, [l.id, owners[0] ? JSON.stringify({ ...owners[0], phone: null }) : null, note]);
     return false;
@@ -224,9 +224,9 @@ export async function govPhones(budgetMs = 12_000, onlyId?: string): Promise<str
   );
   let checked = 0;
   let found = 0;
-  for (let i = 0; i < rows.length; i += 4) {
+  for (let i = 0; i < rows.length; i += 3) {
     if (Date.now() - t0 > budgetMs) break;
-    const res = await Promise.allSettled(rows.slice(i, i + 4).map(checkOne));
+    const res = await Promise.allSettled(rows.slice(i, i + 3).map(checkOne));
     const err = res.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
     checked += res.filter((r) => r.status === "fulfilled").length;
     found += res.filter((r) => r.status === "fulfilled" && r.value).length;
