@@ -160,7 +160,11 @@ function DebtFacts({ l, r }: { l: StoryLead; r: Raw }) {
             .join(" · ") || "—"}
         </Row>
         {r.district_office && <Row k="SBA district office">{r.district_office.toLowerCase().replace(/w/g, (c) => c.toUpperCase())}</Row>}
-        <Row k="Deadline">None in the SBA file — it records the loan as charged off (written off as unpaid).</Row>
+        <Row k="Status">
+          Charged off — still owed. The bank took the loan off its books as a loss after the business stopped paying; the debt was not
+          cancelled. The SBA file doesn&apos;t show whether it has been paid or settled since.
+        </Row>
+        <Row k="Deadline">None in the SBA file</Row>
       </>
     );
   }

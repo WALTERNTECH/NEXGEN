@@ -289,8 +289,8 @@ export async function importSba(budgetMs = 30_000): Promise<string> {
         amount,
         date,
         creditor: `${bank} (SBA 7(a) loan, $${Number(v("GrossApproval")).toLocaleString("en-US")} approved ${v("ApprovalDate")})`,
-        distress: "Bank loan charged off (SBA 7(a))",
-        stage: "Loan charged off — unpaid",
+        distress: "Bank loan charged off — still owed (SBA 7(a))",
+        stage: "Charged off — still owed",
         caseName: `SBA 7(a) loan from ${bank} charged off ${date}`,
         url: SBA_PAGE,
         raw: {

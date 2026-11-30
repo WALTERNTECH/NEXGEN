@@ -263,7 +263,7 @@ export function waMessage(l: Lead, template: string | null | undefined, myName?:
     position: String(l.founder_title ?? "").replace(/\s*\(.*$/, ""),
     company: l.dba || l.company_name,
     amount,
-    debt_type: (l.distress_type ?? "a debt").replace(/\s*\(.*\)$/, "").toLowerCase(),
+    debt_type: (l.distress_type ?? "a debt").replace(/\s*\(.*\)$/, "").replace(/\s*—\s*still owed$/i, "").toLowerCase(),
     record: (l.figures_source ?? "public record").replace(/\s*\([^()]*\)$/, ""),
     city: l.biz_city ?? "",
     my_name: myName || "",
