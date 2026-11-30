@@ -55,6 +55,10 @@ export interface Lead {
   reached_at?: string | null;
   /** The debt has been taken to court to be collected (a lawsuit, or Brazil's execução fiscal). */
   in_court?: boolean | null;
+  wa_optin_at?: string | null;
+  wa_sent_at?: string | null;
+  wa_replied_at?: string | null;
+  wa_status?: string | null;
   gov_phone_checked_at?: string | null;
   source_seen_at?: string | null;
   owner_lookup_at?: string | null;
@@ -135,9 +139,9 @@ export function phoneLabel(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "
   return { text: "Line type not checked yet" + own, tone: "amber" };
 }
 
-export const CAT_LABEL: Record<Category, string> = { court: "Courts", tax: "Tax Debt", debt: "Commercial Debt" };
+export const CAT_LABEL: Record<Category, string> = { court: "Lawsuits", tax: "Tax Debt", debt: "Commercial Debt" };
 export const CAT_NAME: Record<Category, string> = {
-  court: "Courts",
+  court: "Lawsuits",
   tax: "Tax Debt",
   debt: "Commercial Debt",
 };

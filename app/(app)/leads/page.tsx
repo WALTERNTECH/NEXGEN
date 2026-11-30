@@ -10,7 +10,7 @@ import { SendRun } from "@/components/SendRun";
 import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
-type Filter = "all" | "new" | "not_contacted" | "contacted" | "owner" | "whatsapp" | "us" | "br";
+type Filter = "all" | "new" | "not_contacted" | "contacted" | "agreed" | "wa_sent" | "owner" | "whatsapp" | "us" | "br";
 type Source = "all" | "incoming" | "backfill";
 
 const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
@@ -18,6 +18,8 @@ const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
   { id: "new", label: "New", test: isNew },
   { id: "not_contacted", label: "Not contacted", test: (l) => !l.reached_at },
   { id: "contacted", label: "Contacted", test: (l) => Boolean(l.reached_at) },
+  { id: "agreed", label: "Agreed to WhatsApp", test: (l) => Boolean(l.wa_optin_at) },
+  { id: "wa_sent", label: "WhatsApp sent", test: (l) => Boolean(l.wa_sent_at) },
   { id: "owner", label: "Owner stated", test: (l) => l.phone_owner_match === "CONFIRMED" },
   { id: "whatsapp", label: "WhatsApp-able", test: (l) => canWhatsApp(l) },
   { id: "us", label: "United States", test: (l) => (l.country ?? "US") === "US" },

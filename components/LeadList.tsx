@@ -7,6 +7,35 @@ import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
 import { canWhatsApp, phoneTag, placeOf, money, waLink, groupOf, GROUP_NAME, GROUP_COLOR } from "./util";
 
+/** "Agreed to WhatsApp" — tick it when the person agrees on the call. Only these leads get WhatsApp Business messages. */
+export function AgreedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
+  const { refresh, toast } = useFeed();
+  const [on, setOn] = useState(Boolean(l.wa_optin_at));
+  const [busy, setBusy] = useState(false);
+  const flip = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    const v = e.target.checked;
+    setOn(v);
+    setBusy(true);
+    try {
+      await api(`/api/leads/${l.id}`, { method: "POST", json: { action: "wa_optin", on: v } });
+      refresh();
+      onDone?.();
+    } catch (err) {
+      setOn(!v);
+      toast((err as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className={`contacted ${on ? "on" : ""}`} onClick={(e) => e.stopPropagation()} title={l.wa_optin_at ? `Agreed ${new Date(l.wa_optin_at).toLocaleString()}` : "Tick when they agree on the call to get WhatsApp messages"}>
+      <input type="checkbox" checked={on} disabled={busy || Boolean(l.wa_sent_at)} onChange={flip} />
+      Agreed to WhatsApp
+    </label>
+  );
+}
+
 /** "Contacted" — tick it once you've called or messaged them. */
 export function ContactedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
   const { refresh, toast } = useFeed();

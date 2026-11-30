@@ -289,6 +289,28 @@ alter table leads add column if not exists country text not null default 'US';
 alter table leads add column if not exists currency text not null default 'USD';
 -- You ticked "Contacted" (by phone or WhatsApp).
 alter table leads add column if not exists reached_at timestamptz;
+-- WhatsApp Business: the person agreed on the call (opt-in), when the message went, when they replied.
+alter table leads add column if not exists wa_optin_at timestamptz;
+alter table leads add column if not exists wa_sent_at timestamptz;
+alter table leads add column if not exists wa_replied_at timestamptz;
+create table if not exists wa_messages (
+  id bigserial primary key,
+  lead_id uuid references leads(id) on delete cascade,
+  direction text not null,
+  template text,
+  lang text,
+  wa_id text unique,
+  to_number text,
+  status text not null,
+  error text,
+  origin text,
+  body text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists wa_messages_once on wa_messages (lead_id) where direction = 'out' and status <> 'failed';
+create index if not exists wa_messages_lead on wa_messages (lead_id, created_at desc);
+alter table wa_messages enable row level security;
 create index if not exists leads_phone_job_idx on leads (phone_job) where phone_job is not null;
 
 -- Inbox or spam: test emails to your own seed inboxes, and which folder each one landed in.

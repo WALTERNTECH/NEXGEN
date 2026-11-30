@@ -36,20 +36,13 @@ export default function Overview() {
         <div>
           <h1>Overview</h1>
           <p>
-            Court checks every {feed.settings.ingest_every_min} min · last {ago(feed.lastIngest)}
+            Runs every minute — last check {ago(feed.lastTick)}
           </p>
         </div>
         <div className="row" style={{ gap: 6 }}>
-          {CATS.map((c) => (
-            <Link
-              key={c}
-              href={`/leads?cat=${c}`}
-              className={`pill ${feed.settings.categories[c]?.auto_send ? "green" : "gray"}`}
-              style={{ height: 28, padding: "0 10px" }}
-            >
-              {CAT_LABEL[c]} auto-send {feed.settings.categories[c]?.auto_send ? "ON" : "off"}
-            </Link>
-          ))}
+          <Link href="/whatsapp" className="pill green" style={{ height: 28, padding: "0 10px" }}>
+            WhatsApp settings
+          </Link>
         </div>
       </div>
 
@@ -60,13 +53,6 @@ export default function Overview() {
         </div>
       )}
 
-      {feed.pipeline && (
-        <div className="notice info">
-          Showing leads with exact figures and the owner's number from a government filing (or an email found earlier). Behind the scenes: {feed.pipeline.scanned} filings scanned,{" "}
-          {feed.pipeline.researching} being researched, {feed.pipeline.no_contact} with no findable email yet
-          {feed.pipeline.below_minimum ? `, ${feed.pipeline.below_minimum} individuals under the minimum amount` : ""}.
-        </div>
-      )}
 
       {setupMissing.length > 0 && (
         <div className="notice">
@@ -75,10 +61,10 @@ export default function Overview() {
       )}
 
       <div className="kpis">
-        <Kpi label="Complete leads (with email)" value={s.total.toLocaleString()} delta={s.total_7d ? `+${s.total_7d} this week` : null} foot={`${s.unseen} not opened yet${s.backfill ? ` · ${s.backfill} backfill` : ""}`} />
-        <Kpi label="Direct contacts found" value={s.contacts.toLocaleString()} delta={s.contacts_7d ? `+${s.contacts_7d} this week` : null} foot={s.total ? `${Math.round((s.contacts / s.total) * 100)}% of leads` : undefined} />
-        <Kpi label="Emails sent" value={s.sent.toLocaleString()} foot={`${s.sent_24h} in 24 h · ${s.queued} queued${s.failed ? ` · ${s.failed} failed` : ""}`} />
-        <Kpi label="Replies" value={s.replied.toLocaleString()} foot={s.unread_replies ? `${s.unread_replies} unread` : "All read"} />
+        <Kpi label="Leads with a government number" value={s.total.toLocaleString()} delta={s.total_7d ? `+${s.total_7d} this week` : null} foot={`${s.unseen} not opened yet · ${Number(s.contacted ?? 0)} contacted`} />
+        <Kpi label="Agreed to WhatsApp" value={Number(s.wa_optin ?? 0).toLocaleString()} foot="Ticked after your call" />
+        <Kpi label="WhatsApp sent" value={Number(s.wa_sent ?? 0).toLocaleString()} foot={`${Number(s.wa_sent_24h ?? 0)} in 24 h · ${Number(s.wa_delivered ?? 0)} delivered · ${Number(s.wa_read ?? 0)} read${Number(s.wa_failed ?? 0) ? ` · ${s.wa_failed} failed` : ""}`} />
+        <Kpi label="WhatsApp replies" value={Number(s.wa_replied ?? 0).toLocaleString()} />
       </div>
 
       <div className="grid-3">
@@ -105,7 +91,7 @@ export default function Overview() {
             <h2>By category</h2>
           </div>
           <div className="card-b">
-            <Donut counts={{ court: s.court, tax: s.tax, debt: s.debt }} onPick={(c) => router.push(`/leads?cat=${c}`)} />
+            <Donut counts={{ court: s.court, tax: s.tax, debt: s.debt }} onPick={(c) => router.push(`/leads?cat=${c === "court" ? "suit" : c}`)} />
           </div>
         </div>
       </div>

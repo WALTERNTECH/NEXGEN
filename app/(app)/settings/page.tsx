@@ -77,6 +77,10 @@ const KEYS = [
   { name: "APIFY_API_TOKEN", label: "Apify API token (paid tax-lien feeds)", check: "apify", help: "console.apify.com/settings/integrations → Personal API token" },
   { name: "TWILIO_ACCOUNT_SID", label: "Twilio Account SID (phone line check)", check: null, help: "Says if a number is mobile (WhatsApp-able) or a landline — $0.008 a check. console.twilio.com → Account Info" },
   { name: "TWILIO_AUTH_TOKEN", label: "Twilio Auth Token", check: null, help: "Same page as the Account SID (click Show)" },
+  { name: "WHATSAPP_ACCESS_TOKEN", label: "WhatsApp Business — permanent access token", check: null, help: "business.facebook.com → Settings → System users → your system user → Generate token (permissions whatsapp_business_messaging and whatsapp_business_management)" },
+  { name: "WHATSAPP_PHONE_NUMBER_ID", label: "WhatsApp Business — Phone number ID", check: null, help: "developers.facebook.com → your app → WhatsApp → API Setup → Phone number ID (a number, not the phone number itself)" },
+  { name: "WHATSAPP_WABA_ID", label: "WhatsApp Business — Account ID", check: null, help: "Same API Setup page → WhatsApp Business Account ID" },
+  { name: "WHATSAPP_APP_SECRET", label: "WhatsApp — App secret (optional)", check: null, help: "developers.facebook.com → your app → App settings → Basic → App secret. Lets NEXGEN check that delivery receipts really come from Meta" },
   // removed: { name: "OPENCORPORATES_API_KEY", label: "OpenCorporates API key (optional, paid)", check: null, help: "Officer names for companies in every state. Without it, NEXGEN uses the free NY, CO, CT and OR registries plus the company website." },
 ] as const;
 

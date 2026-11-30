@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CAT_HEX, CAT_LABEL, CATS, type Category } from "./util";
+import { CAT_HEX, CAT_LABEL, type Category } from "./util";
+
+/** Charts show Tax Debt, Commercial Debt and Lawsuits (the "court" slot holds debts taken to court). */
+const CHART_CATS: Category[] = ["tax", "debt", "court"];
 
 function useWidth(fallback = 560) {
   const ref = useRef<HTMLDivElement>(null);
@@ -133,7 +136,7 @@ export function StackedBars({ data, height = 220 }: { data: { day: string; court
         {data.map((d, i) => {
           const cx = pad.l + slot * i + (slot - bw) / 2;
           let base = pad.t + ih;
-          const segs = CATS.filter((c) => d[c] > 0);
+          const segs = CHART_CATS.filter((c) => d[c] > 0);
           return (
             <g key={d.day} onMouseEnter={() => setHover(i)}>
               <rect x={pad.l + slot * i} y={pad.t} width={slot} height={ih} fill="transparent" />
@@ -159,7 +162,7 @@ export function StackedBars({ data, height = 220 }: { data: { day: string; court
       {hover !== null && (
         <div className="tip" style={{ left: `${((pad.l + slot * hover + slot / 2) / W) * 100}%`, top: "18%" }}>
           <b>{dayLabel(data[hover].day)}</b>
-          {CATS.map((c) => (
+          {CHART_CATS.map((c) => (
             <div className="row" key={c} style={{ gap: 6 }}>
               <span className="sw" style={{ background: CAT_HEX[c] }} />
               {CAT_LABEL[c]} {data[hover][c]}
@@ -168,7 +171,7 @@ export function StackedBars({ data, height = 220 }: { data: { day: string; court
         </div>
       )}
       <div className="legend" style={{ marginTop: 6 }}>
-        {CATS.map((c) => (
+        {CHART_CATS.map((c) => (
           <span key={c}>
             <i style={{ background: CAT_HEX[c] }} />
             {CAT_LABEL[c]}
@@ -182,12 +185,12 @@ export function StackedBars({ data, height = 220 }: { data: { day: string; court
 /** Share of leads by category. */
 export function Donut({ counts, onPick }: { counts: Record<Category, number>; onPick?: (c: Category) => void }) {
   const [hover, setHover] = useState<Category | null>(null);
-  const total = CATS.reduce((s, c) => s + counts[c], 0);
+  const total = CHART_CATS.reduce((s, c) => s + counts[c], 0);
   const R = 70;
   const r = 46;
   let a0 = -Math.PI / 2;
-  const gap = total > 0 && CATS.filter((c) => counts[c] > 0).length > 1 ? 0.025 : 0;
-  const arcs = CATS.map((c) => {
+  const gap = total > 0 && CHART_CATS.filter((c) => counts[c] > 0).length > 1 ? 0.025 : 0;
+  const arcs = CHART_CATS.map((c) => {
     const frac = total ? counts[c] / total : 0;
     const a1 = a0 + frac * Math.PI * 2;
     const s = a0 + gap / 2;
@@ -227,7 +230,7 @@ export function Donut({ counts, onPick }: { counts: Record<Category, number>; on
         </text>
       </svg>
       <div className="legend" style={{ justifyContent: "center" }}>
-        {CATS.map((c) => (
+        {CHART_CATS.map((c) => (
           <span key={c} onMouseEnter={() => setHover(c)} onMouseLeave={() => setHover(null)} style={{ cursor: onPick ? "pointer" : "default" }} onClick={() => onPick?.(c)}>
             <i style={{ background: CAT_HEX[c] }} />
             {CAT_LABEL[c]} {counts[c]}

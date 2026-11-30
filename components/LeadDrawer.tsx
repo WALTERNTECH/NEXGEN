@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { Story, type StoryLead, type TimelineItem } from "./Story";
-import { ContactedBox } from "./LeadList";
+import { ContactedBox, AgreedBox } from "./LeadList";
 import { waLink, waMessage } from "./util";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR } from "./util";
@@ -196,7 +196,33 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
               <div className="section-t" style={{ margin: 0 }}>
                 WhatsApp message
               </div>
-              <ContactedBox key={String(l.reached_at)} l={l} onDone={load} />
+              <div className="row" style={{ gap: 6 }}>
+                <AgreedBox key={`a${String(l.wa_optin_at)}`} l={l} onDone={load} />
+                <ContactedBox key={String(l.reached_at)} l={l} onDone={load} />
+              </div>
+            </div>
+            {l.direct_mobile && (
+              <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  className="btn primary"
+                  disabled={busy === "wa_send" || !l.wa_optin_at || Boolean(l.wa_sent_at)}
+                  title={!l.wa_optin_at ? "Tick Agreed to WhatsApp first" : l.wa_sent_at ? "Already sent" : "Sends this group's approved message from your WhatsApp Business number"}
+                  onClick={() => act("wa_send", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "wa_send" } }), "WhatsApp message sent")}
+                >
+                  <IWhatsApp /> {busy === "wa_send" ? "Sending…" : "Send WhatsApp now"}
+                </button>
+                {l.wa_status && (
+                  <span className={`pill ${l.wa_status === "failed" ? "red" : l.wa_status === "read" || l.wa_status === "delivered" ? "green" : "gray"}`}>
+                    {{ sending: "Sending", sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" }[l.wa_status] ?? l.wa_status}
+                    {l.wa_sent_at ? ` · ${fmtTime(l.wa_sent_at)}` : ""}
+                  </span>
+                )}
+                {l.wa_replied_at && <span className="pill green">Replied {fmtTime(l.wa_replied_at)}</span>}
+                {!l.wa_optin_at && <span className="small">Call first — tick Agreed to WhatsApp when they say yes.</span>}
+              </div>
+            )}
+            <div className="small" style={{ marginBottom: 6 }}>
+              Or message them yourself from your own WhatsApp:
             </div>
             {l.direct_mobile ? (
               <>

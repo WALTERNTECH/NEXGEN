@@ -122,6 +122,19 @@ export async function PATCH(req: Request, { params }: Ctx) {
 export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
   const b = await body<{ action?: string; kind?: EmailKind; subject?: string; message?: string }>(req);
+  if (b.action === "wa_optin") {
+    const on = Boolean((b as { on?: boolean }).on);
+    const l = await one<{ company_name: string }>(`update leads set wa_optin_at = ${on ? "coalesce(wa_optin_at, now())" : "null"}, updated_at = now() where id = $1 returning company_name`, [id]);
+    if (!l) return bad("not found", 404);
+    await logRun("system", true, on ? `${l.company_name}: agreed to WhatsApp messages (ticked after the call)` : `${l.company_name}: WhatsApp agreement removed`, { lead_id: id });
+    return json({ ok: true, ...(await detail(id)) });
+  }
+  if (b.action === "wa_send") {
+    const { sendToLead } = await import("@/lib/whatsapp");
+    const r = await sendToLead(id, "button");
+    if (!r.ok) return bad(r.message);
+    return json({ ok: true, ...(await detail(id)) });
+  }
   if (b.action === "reached") {
     const on = Boolean((b as { on?: boolean }).on);
     const l = await one<{ company_name: string }>(`update leads set reached_at = ${on ? "now()" : "null"}, updated_at = now() where id = $1 returning company_name`, [id]);

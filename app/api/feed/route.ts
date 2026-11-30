@@ -28,6 +28,7 @@ export async function GET() {
   void PROVEN_PHONE;
   // Only leads with a number from an official government record qualify. (Email is no longer used.)
   const COMPLETE = `category in ('tax', 'debt') and direct_mobile is not null and ${GOV_OWNER} and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
+  const IN_COURT = `(coalesce(source, '') = 'courtlistener' or coalesce((raw->>'in_court')::boolean, false))`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([
     q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by is_historical_backfill asc, created_at desc limit 1500`),
     one(`select count(*) as total,
@@ -37,14 +38,17 @@ export async function GET() {
            count(*) filter (where (direct_email is not null or direct_mobile is not null) and updated_at > now() - interval '7 days') as contacts_7d,
            count(*) filter (where seen_at is null and not is_historical_backfill) as unseen,
            count(*) filter (where status = 'replied') as replied,
-           count(*) filter (where category = 'court') as court,
-           count(*) filter (where category = 'tax') as tax,
-           count(*) filter (where category = 'debt') as debt
+           count(*) filter (where ${IN_COURT}) as court,
+           count(*) filter (where category = 'tax' and not ${IN_COURT}) as tax,
+           count(*) filter (where category = 'debt' and not ${IN_COURT}) as debt,
+           count(*) filter (where wa_optin_at is not null) as wa_optin,
+           count(*) filter (where reached_at is not null) as contacted,
+           count(*) filter (where wa_replied_at is not null) as wa_replied
          from leads where ${COMPLETE}`),
     q(`select to_char(d, 'YYYY-MM-DD') as day,
-           (select count(*) from leads where created_at::date = d and category = 'court' and not is_historical_backfill and ${COMPLETE}) as court,
-           (select count(*) from leads where created_at::date = d and category = 'tax' and not is_historical_backfill and ${COMPLETE}) as tax,
-           (select count(*) from leads where created_at::date = d and category = 'debt' and not is_historical_backfill and ${COMPLETE}) as debt
+           (select count(*) from leads where created_at::date = d and ${IN_COURT} and not is_historical_backfill and ${COMPLETE}) as court,
+           (select count(*) from leads where created_at::date = d and category = 'tax' and not ${IN_COURT} and not is_historical_backfill and ${COMPLETE}) as tax,
+           (select count(*) from leads where created_at::date = d and category = 'debt' and not ${IN_COURT} and not is_historical_backfill and ${COMPLETE}) as debt
          from generate_series(current_date - 29, current_date, interval '1 day') as g(d) order by d`),
     q(`select to_char(d, 'YYYY-MM-DD') as day, (select count(*) from email_log where status = 'sent' and sent_at::date = d) as sent
          from generate_series(current_date - 29, current_date, interval '1 day') as g(d) order by d`),
@@ -59,6 +63,14 @@ export async function GET() {
     ),
     one<{ n: number }>(`select count(*) as n from replies where is_read = false`),
   ]);
+  const wa = await one(
+    `select count(*) filter (where direction = 'out' and status in ('sent','delivered','read')) as wa_sent,
+            count(*) filter (where direction = 'out' and status in ('delivered','read')) as wa_delivered,
+            count(*) filter (where direction = 'out' and status = 'read') as wa_read,
+            count(*) filter (where direction = 'out' and status = 'failed') as wa_failed,
+            count(*) filter (where direction = 'out' and status <> 'failed' and created_at > now() - interval '24 hours') as wa_sent_24h
+     from wa_messages`,
+  ).catch(() => null);
   const mail = await mailReady();
   const health = {
     courtlistener: await secretSource("COURTLISTENER_API_KEY"),
@@ -94,7 +106,7 @@ export async function GET() {
        from leads where direct_email is not null and not ${FIGURES}`,
     ),
     leads,
-    stats: { ...stats, ...queue, unread_replies: unread?.n ?? 0 },
+    stats: { ...stats, ...queue, ...(wa ?? {}), unread_replies: unread?.n ?? 0 },
     perDay,
     sentPerDay,
     templatesSaved: Object.fromEntries(await Promise.all(CATEGORIES.map(async (c) => [c, await templateSaved(c)]))),
