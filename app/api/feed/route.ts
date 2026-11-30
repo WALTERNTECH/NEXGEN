@@ -23,7 +23,7 @@ export async function GET() {
     and coalesce((proof->'person'->>'ok')::boolean, false) and coalesce((proof->'owner'->>'ok')::boolean, false)
     and coalesce((proof->'site'->>'ok')::boolean, true)))`;
   // The owner's number from a government filing that states they own the company (lib/phones.ts).
-  const GOV_OWNER = `(phone_source in ('US DOT FMCSA register','CMS NPI Registry') and coalesce((gov_contact->>'owner')::boolean, false))`;
+  const GOV_OWNER = `(phone_source in ('US DOT FMCSA register','CMS NPI Registry') and phone_owner_match in ('CONFIRMED','OFFICIAL'))`;
   void PROVEN_PHONE;
   const COMPLETE = `(direct_email is not null or ${GOV_OWNER}) and (direct_mobile is null or ${GOV_OWNER}) and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([

@@ -95,9 +95,13 @@ export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) 
   return Boolean(l.direct_mobile) && !["landline", "voip", "tollfree", "invalid"].includes(String(l.phone_line_type ?? "").toLowerCase());
 }
 /** Short tag beside a number in the list: whose number it is and what kind of line. */
-export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match" | "checks_failed">) {
+export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match" | "checks_failed" | "founder_title">) {
   if (!l.direct_mobile) return null;
   const t = String(l.phone_line_type ?? "").toLowerCase();
+  const pos = String(l.founder_title ?? "").replace(/\s*\(.*$/, "").replace(/\s+—.*$/, "") || "Official";
+  // Filed by the company's own official (not stated as the owner): show their position — reach the owner through them.
+  if (l.phone_owner_match === "OFFICIAL")
+    return { text: (t === "invalid" ? "Invalid · " : "") + pos + (t === "landline" ? " · landline" : ""), tone: t === "invalid" ? "red" : "blue", title: `Filed with the government by the company's ${l.founder_title ?? "official"} — not stated as the owner. Reach the owner through them.` };
   const own = l.phone_owner_match === "CONFIRMED";
   // Confirmed as this contact's own number — but the contact isn't shown to be the one who decides.
   if (own && (l.checks_failed ?? []).some((x) => /decision maker/i.test(x)))
@@ -114,7 +118,7 @@ export function phoneTag(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "ph
 export function phoneLabel(l: Pick<Lead, "direct_mobile" | "phone_line_type" | "phone_owner_match">) {
   if (!l.direct_mobile) return null;
   const t = String(l.phone_line_type ?? "").toLowerCase();
-  const own = l.phone_owner_match === "CONFIRMED" ? " · confirmed as the owner's own number" : " · not confirmed as the owner's";
+  const own = l.phone_owner_match === "CONFIRMED" ? " · the owner's number on a government filing" : l.phone_owner_match === "OFFICIAL" ? " · filed by the company's official (position shown)" : " · not confirmed as the owner's";
   if (t === "mobile") return { text: "Mobile — can be on WhatsApp" + own, tone: "green" };
   if (t === "landline") return { text: "Landline — call only" + own, tone: "gray" };
   if (t === "voip") return { text: "VoIP line — call only" + own, tone: "gray" };
