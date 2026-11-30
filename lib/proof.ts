@@ -59,6 +59,7 @@ type L = Record<string, unknown> & {
   raw?: Record<string, unknown> | null;
   figures_source?: string | null;
   source_seen_at?: string | Date | null;
+  gov_contact?: unknown;
 };
 
 export function proofKey(l: L) {
@@ -73,7 +74,7 @@ const GENERIC = new Set([
   "holdings", "enterprises", "international", "usa", "us", "america", "american", "global", "consulting", "management", "systems",
   "technologies", "technology", "industries", "pbc", "new",
 ]);
-const norm = (s: string) =>
+export const norm = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")
@@ -82,7 +83,7 @@ const norm = (s: string) =>
     .trim();
 
 /** "Jones & Sons Plumbing and Air" → "jones and sons"; "Factory Os" → "factory os"; "Amplifai Solutions" → "amplifai solutions". */
-function namePhrase(company: string) {
+export function namePhrase(company: string) {
   const toks = norm(baseName(company)).split(" ").filter(Boolean);
   const out: string[] = [];
   let real = 0;
@@ -101,7 +102,7 @@ function firstDistinctive(company: string) {
 }
 const has = (text: string, phrase: string) => Boolean(phrase) && ` ${text} `.includes(` ${phrase} `);
 
-const STATES: Record<string, string> = {
+export const STATES: Record<string, string> = {
   al: "alabama", ak: "alaska", az: "arizona", ar: "arkansas", ca: "california", co: "colorado", ct: "connecticut", de: "delaware",
   dc: "district of columbia", fl: "florida", ga: "georgia", hi: "hawaii", id: "idaho", il: "illinois", in: "indiana", ia: "iowa",
   ks: "kansas", ky: "kentucky", la: "louisiana", me: "maine", md: "maryland", ma: "massachusetts", mi: "michigan", mn: "minnesota",
@@ -122,7 +123,7 @@ const NICK: Record<string, string[]> = {
 };
 
 /** Does the text name this person? First name (or a nickname) followed closely by the last name, or "Last, First". */
-function namesPerson(text: string, first?: string | null, last?: string | null) {
+export function namesPerson(text: string, first?: string | null, last?: string | null) {
   const f = norm(first ?? "").split(" ")[0];
   const l = norm(last ?? "").split(" ").pop();
   if (!f || !l || l.length < 2) return false;
@@ -229,7 +230,22 @@ async function siteProof(l: L, pages: Page[]): Promise<ProofPart> {
 
 // ---------- the person ----------
 
-const OFFICIAL = /business registry|state tax list|CDTFA list|OpenCorporates|FTB/i;
+const OFFICIAL = /business registry|state tax list|CDTFA list|OpenCorporates|FTB|FMCSA|NPI Registry/i;
+
+/** A government filing the company made itself that names this person (lib/phones.ts). */
+export interface GovContact {
+  source: string;
+  url: string;
+  name: string;
+  title: string;
+  phone: string | null;
+  owner: boolean;
+  id: string;
+}
+function govFor(l: L): GovContact | null {
+  const g = (l.gov_contact ?? null) as GovContact | null;
+  return g && namesPerson(norm(g.name), l.founder_first_name, l.founder_last_name) ? g : null;
+}
 
 async function linkedInProof(l: L): Promise<ProofPart | null> {
   const name = `${l.founder_first_name ?? ""} ${l.founder_last_name ?? ""}`.trim();
@@ -257,6 +273,8 @@ async function personProof(l: L, site: ProofPart | null, pages: Page[]): Promise
   const src = String(l.founder_source ?? "");
   const agent = /registered (agent|contact)/i.test(title);
   if (l.is_individual) return { ok: true, detail: `the record itself names ${name} as the debtor` };
+  const gov = govFor(l);
+  if (gov) return { ok: true, detail: `the company's own filing with the ${gov.source} names ${gov.name} (${gov.title})`, url: gov.url };
   // An official record ties the person to this exact company.
   if (OFFICIAL.test(src) && !agent) return { ok: true, detail: `named as ${title.replace(/\s*\(.*\)/, "") || "officer"} in the ${src}` };
   // A lawsuit that names them as a party (usually the personal guarantor).
@@ -294,7 +312,7 @@ async function personProof(l: L, site: ProofPart | null, pages: Page[]): Promise
 
 /** Titles that mean the person owns or runs the company. "Vice president", "assistant to the president" etc. don't count. */
 const OWNER_WORDS = /(?<!vice |assistant |assistant to the |executive assistant to the |senior vice |associate )\b(owner|co owner|founder|co founder|ceo|chief executive|president|managing member|managing partner|proprietor|principal owner|sole member)\b/;
-const isOwnerTitle = (t: string) => OWNER_WORDS.test(` ${norm(t)} `) && !/registered (agent|contact)/i.test(t);
+export const isOwnerTitle = (t: string) => OWNER_WORDS.test(` ${norm(t)} `) && !/registered (agent|contact)/i.test(t);
 
 /** Does the page put an owner title right next to this person's name ("Sean Minter, CEO of …", "Founder & CEO Sean Minter")? */
 function ownerOnPage(text: string, first?: string | null, last?: string | null): string | null {
@@ -322,6 +340,8 @@ async function ownerProof(l: L, site: ProofPart | null, pages: Page[], canSearch
   const title = String(l.founder_title ?? "");
   const src = String(l.founder_source ?? "");
   if (l.is_individual) return { ok: true, detail: `the record names ${name} personally as the one who owes — it's their own business` };
+  const gov = govFor(l);
+  if (gov?.owner) return { ok: true, detail: `the company's own filing with the ${gov.source} lists ${gov.name} as ${gov.title}`, url: gov.url };
   // An official record lists them with an owner's title.
   if (OFFICIAL.test(src) && isOwnerTitle(title)) return { ok: true, detail: `the ${src} lists ${name} as ${title.replace(/\s*\(.*\)/, "")}` };
   // The company's own (proven) website puts an owner title beside their name.

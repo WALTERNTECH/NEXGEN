@@ -280,6 +280,9 @@ alter table leads add column if not exists proof jsonb;
 alter table leads add column if not exists proof_at timestamptz;
 -- When the company was last seen on its agency list (tax lists are re-read daily; off the list = may have paid).
 alter table leads add column if not exists source_seen_at timestamptz;
+-- Phone numbers only from government filings: the filing that named the person, and when it was last looked up.
+alter table leads add column if not exists gov_contact jsonb;
+alter table leads add column if not exists gov_phone_checked_at timestamptz;
 create index if not exists leads_phone_job_idx on leads (phone_job) where phone_job is not null;
 
 -- Inbox or spam: test emails to your own seed inboxes, and which folder each one landed in.

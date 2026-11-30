@@ -16,11 +16,10 @@ export async function GET() {
   // A complete lead: a company (or an individual owing at least the minimum) with a verified email.
   // Strict: no exact figures, no lead. (Leads already emailed stay visible for their history.)
   const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0) or auto_email_sent or replied_at is not null)`;
-  // A lead with a phone number is shown only when the number is proven to be the OWNER's: the number belongs to this
-  // person (FullEnrich) AND outside sources prove the person works at this company AND that they're its owner/CEO/
-  // president/founder (proof layer), or you confirmed it. Otherwise the whole lead is removed from the list until it's
-  // proven. Leads with no number yet stay.
-  const PROVEN_PHONE = `(direct_mobile is null or contact_confirmed_at is not null or (phone_owner_match = 'CONFIRMED'
+  // A lead with a phone number is shown only when the number came from a GOVERNMENT filing the company made itself
+  // (US DOT FMCSA register, CMS NPI Registry) that names this person beside it, AND the person is proven to work at
+  // the company and to be its owner/officer. Anything else is removed from the list. Leads with no number stay.
+  const PROVEN_PHONE = `(direct_mobile is null or (phone_source in ('US DOT FMCSA register','CMS NPI Registry') and phone_owner_match = 'CONFIRMED'
     and coalesce((proof->'person'->>'ok')::boolean, false) and coalesce((proof->'owner'->>'ok')::boolean, false)
     and coalesce((proof->'site'->>'ok')::boolean, true)))`;
   const COMPLETE = `direct_email is not null and ${FIGURES} and ${PROVEN_PHONE} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;

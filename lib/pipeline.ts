@@ -39,7 +39,7 @@ import { currentCheck, warmupCap, inUsBusinessHours, nextSendAllowed, scheduleNe
 import { notify } from "./push";
 import { buyFigures } from "./pacer";
 import { sendPlacementTests, checkPlacement } from "./placement";
-import { findPhones, checkLineTypes } from "./phones";
+import { govPhones, checkLineTypes } from "./phones";
 import { logRun } from "./runs";
 
 const MAX_NEW_PER_CATEGORY = 40;
@@ -471,7 +471,8 @@ export async function applyEnrichment(res: BcResult, via: "webhook" | "poll"): P
     if (!lead || lead.status !== "enriching") continue;
     const emailOk = item.contact_email_address && GOOD_EMAIL.has(String(item.contact_email_address_status));
     const email = emailOk ? item.contact_email_address!.trim().toLowerCase() : null;
-    const phone = item.contact_phone_number?.trim() || null;
+    // Phone numbers come only from government records (lib/phones.ts) — never from an enrichment tool.
+    const phone: string | null = null;
     const li = item.contact_linkedin_profile_url || null;
     let emailSaved = email;
     if (email) {
@@ -823,7 +824,8 @@ async function saveFound(
     );
     if (!lead || !emailFitsCompany(email, lead)) email = null;
   }
-  const ok = Boolean(email || c.phone);
+  c.phone = null; // phone numbers come only from government records (lib/phones.ts)
+  const ok = Boolean(email);
   const upd = await q(
     `update leads set direct_email = $2, email_status = $3, direct_mobile = $4, linkedin_url = coalesce($5, linkedin_url),
        founder_title = coalesce(founder_title, $6), company_domain = coalesce(company_domain, $7),
@@ -1258,7 +1260,7 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("proof", () => provePending(Date.now() - t0 > 70_000 ? 8_000 : 22_000));
   await step("checks", () => verifyPending(8_000));
   await step("pacer", () => buyFigures(6_000));
-  await step("phones", () => findPhones(8_000));
+  await step("phones", () => govPhones(8_000));
   await step("line types", () => checkLineTypes(5));
   await step("autoQueue", () => autoQueue());
   await step("send", () => processQueue());
