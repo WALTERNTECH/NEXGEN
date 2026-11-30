@@ -147,7 +147,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             <h2>{l.company_name}</h2>
             <div className="small" style={{ marginTop: 2 }}>{placeOf(l)}</div>
             <div className="small" style={{ marginTop: 2 }}>
-              {l.distress_type} · filed {fmtDate(l.filing_date, true)}
+              {l.distress_type} · {l.source === "sba" ? "charged off" : l.country === "BR" ? "first inscribed" : "filed"} {fmtDate(l.filing_date, true)}
               {days !== null ? ` · ${days} day${days === 1 ? "" : "s"} ago` : ""}
             </div>
           </div>

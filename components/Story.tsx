@@ -229,7 +229,7 @@ export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] 
       <div className="card story" style={{ padding: 14 }}>
         <div className="section-t">The debt — exact figures from the record</div>
         <Row k="Amount owed">{money(l.debt_amount, cur) ?? money(l.tax_debt, cur) ?? "—"}</Row>
-        <Row k="Source">{l.figures_source ?? "—"}</Row>
+        <Row k="Source">{l.figures_source ?? (l.court_name ? `Court docket — ${l.court_name}` : "—")}</Row>
         <Row k="What it is">{l.distress_type ?? "—"}</Row>
         <DebtFacts l={l} r={r} />
         <Row k={br ? "First inscribed" : l.source === "sba" ? "Charged off" : "Filed"}>{fmtDate(l.filing_date, true)}</Row>
@@ -267,7 +267,7 @@ export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] 
             </table>
           </div>
         )}
-        {!br && l.case_number && <Row k="Case">{l.case_number}{l.court_name ? ` — ${l.court_name}` : ""}</Row>}
+        {!br && l.source !== "courtlistener" && l.case_number && <Row k="Case">{l.case_number}{l.court_name ? ` — ${l.court_name}` : ""}</Row>}
         {l.cl_url && (
           <p className="small" style={{ margin: "8px 0 0" }}>
             <a href={l.cl_url} target="_blank" rel="noreferrer">

@@ -244,7 +244,7 @@ export function waMessage(l: Lead, template: string | null | undefined, myName?:
     company: l.dba || l.company_name,
     amount,
     debt_type: (l.distress_type ?? "a debt").replace(/\s*\(.*\)$/, "").toLowerCase(),
-    record: (l.figures_source ?? "public record").replace(/\s*\(.*\)$/, ""),
+    record: (l.figures_source ?? "public record").replace(/\s*\([^()]*\)$/, ""),
     city: l.biz_city ?? "",
     my_name: myName || "",
   };

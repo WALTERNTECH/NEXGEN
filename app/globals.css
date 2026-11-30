@@ -503,6 +503,6 @@ a.cl-v:hover { color: var(--blue); text-decoration: underline; }
 .btn.disabled { opacity: .45; pointer-events: none; }
 .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 2px 8px; margin: 2px; font-size: 12px; cursor: pointer; }
 /* WhatsApp send run */
-.sendrun { position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 16px; }
+.sendrun { position: fixed; z-index: 60; inset: 0; margin: auto; height: fit-content; animation: none; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 16px; }
 .sendrun-bar { height: 4px; background: var(--line); border-radius: 4px; margin-top: 10px; overflow: hidden; }
 .sendrun-bar i { display: block; height: 100%; background: #1baf7a; transition: width .2s; }

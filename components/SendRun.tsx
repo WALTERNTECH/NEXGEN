@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useFeed } from "./feed";
 import { IWhatsApp, IX } from "./icons";
 import { api, canWhatsApp, money, phoneTag, placeOf, prettyPhone, waLink, waMessage, type Lead } from "./util";
@@ -63,7 +64,8 @@ export function SendRun({ leads, onClose }: { leads: Lead[]; onClose: () => void
   }, [l, opened, open, markSent, close]);
 
   const tag = l ? phoneTag(l) : null;
-  return (
+  // Rendered on <body>: the page wrapper animates, which would otherwise pin this window to the page instead of the screen.
+  return createPortal(
     <>
       <div className="scrim" onClick={close} />
       <div className="sendrun card" role="dialog" aria-label="WhatsApp send run">
@@ -126,6 +128,7 @@ export function SendRun({ leads, onClose }: { leads: Lead[]; onClose: () => void
           </>
         )}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
