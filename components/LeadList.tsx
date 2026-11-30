@@ -5,7 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, placeOf, money, waLink, groupOf, GROUP_NAME, GROUP_COLOR } from "./util";
+import { canWhatsApp, phoneTag, placeOf, money, waLink, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
 
 /** "Agreed to WhatsApp" — tick it when the person agrees on the call. Only these leads get WhatsApp Business messages. */
 export function AgreedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
@@ -326,6 +326,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                   </td>
                   <td className="nowrap">
                     {fmtDate(l.filing_date)}
+                    <div className="small muted">{dateLabel(l)}</div>
                     <div className="small">{days !== null ? `${days} day${days === 1 ? "" : "s"}` : ""}</div>
                   </td>
                   <td style={{ maxWidth: 170 }}>
@@ -376,6 +377,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     {money(l.debt_amount, l.currency) ? `${money(l.debt_amount, l.currency)} · ` : ""}
                     {money(l.tax_debt, l.currency) && money(l.tax_debt, l.currency) !== money(l.debt_amount, l.currency) ? `Tax ${money(l.tax_debt, l.currency)} · ` : ""}
                     {fmtDate(l.filing_date)}
+                    <div className="small muted">{dateLabel(l)}</div>
                     {days !== null ? ` · ${days}d` : ""}
                   </div>
                 </div>

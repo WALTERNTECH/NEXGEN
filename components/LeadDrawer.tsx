@@ -7,7 +7,7 @@ import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { ContactedBox, AgreedBox } from "./LeadList";
 import { waLink, waMessage } from "./util";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
-import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR } from "./util";
+import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
 import { money } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
@@ -147,7 +147,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             <h2>{l.company_name}</h2>
             <div className="small" style={{ marginTop: 2 }}>{placeOf(l)}</div>
             <div className="small" style={{ marginTop: 2 }}>
-              {l.distress_type} · {l.source === "sba" ? "charged off" : l.country === "BR" ? "first inscribed" : "filed"} {fmtDate(l.filing_date, true)}
+              {l.distress_type} · {dateLabel(l).toLowerCase()} {fmtDate(l.filing_date, true)}
               {days !== null ? ` · ${days} day${days === 1 ? "" : "s"} ago` : ""}
             </div>
           </div>

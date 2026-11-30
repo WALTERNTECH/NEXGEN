@@ -189,6 +189,19 @@ export function taxKindOf(l: Pick<Lead, "source">): TaxKind | null {
   return null;
 }
 
+/** Lists that publish no date per company — the date held is the list's own date, not when the debt began. */
+export const LIST_DATED = ["tax_fl", "tax_de", "tax_sd", "tax_wy"];
+/** What the lead's date means, worded per record. */
+export function dateLabel(l: Pick<Lead, "source" | "country" | "in_court">): string {
+  if (l.source === "sba") return "Charged off";
+  if (l.country === "BR") return "First inscribed";
+  if (l.source === "courtlistener") return "Case filed";
+  if (LIST_DATED.includes(l.source ?? "")) return "List dated";
+  if (l.source === "cdtfa" || l.source === "tax_ca_ftb" || l.source === "apify_fl_ftl") return "Lien filed";
+  if ((l.source ?? "").startsWith("apify_ny")) return "Warrant filed";
+  return "Filed";
+}
+
 export function groupOf(l: Pick<Lead, "category" | "in_court">): Group {
   if (l.in_court) return "suit";
   return l.category === "tax" ? "tax" : "debt";

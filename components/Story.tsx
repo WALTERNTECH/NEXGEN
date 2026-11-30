@@ -1,6 +1,6 @@
 "use client";
 
-import { fmtDate, fmtTime, money, phoneLabel, phoneTag, placeOf, prettyPhone, type Lead } from "./util";
+import { dateLabel, fmtDate, fmtTime, money, phoneLabel, phoneTag, placeOf, prettyPhone, type Lead } from "./util";
 
 /*
  * "What happened" for one lead, in order: where the company and its debt come from (the official record), how the
@@ -277,7 +277,7 @@ export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] 
         <Row k="What it is">{l.distress_type ?? "—"}</Row>
         <DebtFacts l={l} r={r} />
         {l.source !== "courtlistener" && (
-          <Row k={br ? "First inscribed" : l.source === "sba" ? "Charged off" : "Filed"}>
+          <Row k={dateLabel(l)}>
             {fmtDate(l.filing_date, true)}
             {daysAgo(l.filing_date)}
           </Row>
