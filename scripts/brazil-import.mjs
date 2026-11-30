@@ -15,7 +15,7 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdirSync, existsSync, statSync, unlinkSync, readFileSync } from "node:fs";
+import { mkdirSync, existsSync, statSync, unlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 
@@ -101,58 +101,151 @@ const dateIso = (d) => {
 };
 const digitsOnly = (s) => String(s ?? "").replace(/\D/g, "");
 
+/**
+ * Lines of a zipped CSV that contain every pattern (fixed text, any case). grep does the filtering, which is far faster
+ * than looking at all ~50 million rows in JavaScript.
+ */
+async function* zipGrep(path, patterns) {
+  const file = path.replace(/\\/g, "/");
+  const cmd = `unzip -p "${file}"` + patterns.map((p) => ` | LC_ALL=C grep -a -i -F -- "${p}"`).join("");
+  const p = spawn("sh", ["-c", cmd], { stdio: ["ignore", "pipe", "inherit"] });
+  p.stdout.setEncoding("latin1");
+  const rl = createInterface({ input: p.stdout, crlfDelay: Infinity });
+  for await (const line of rl) yield line;
+}
+
+const KIND_LABEL = { Nao_Previdenciario: "tax", Previdenciario: "social security", FGTS: "FGTS" };
+
+/** Column positions by name: the three PGFN files don't share one layout (FGTS has two extra columns). */
+async function pgfnHeader(path) {
+  const file = path.replace(/\\/g, "/");
+  const p = spawn("sh", ["-c", `unzip -p "${file}" | head -1`], { stdio: ["ignore", "pipe", "inherit"] });
+  p.stdout.setEncoding("latin1");
+  let out = "";
+  for await (const chunk of p.stdout) out += chunk;
+  const names = out.split(/\r?\n/)[0].split(";").map((x) => x.trim());
+  const at = (...n) => {
+    for (const x of n) {
+      const i = names.indexOf(x);
+      if (i >= 0) return i;
+    }
+    throw new Error(`PGFN header has no ${n.join("/")}: ${names.join(";")}`);
+  };
+  return {
+    doc: at("CPF_CNPJ"), pessoa: at("TIPO_PESSOA"), tipo: at("TIPO_DEVEDOR"), nome: at("NOME_DEVEDOR"), uf: at("UF_DEVEDOR"),
+    unidade: at("UNIDADE_RESPONSAVEL"), insc: at("NUMERO_INSCRICAO"), tipoSit: at("TIPO_SITUACAO_INSCRICAO"), sit: at("SITUACAO_INSCRICAO"),
+    receita: at("RECEITA_PRINCIPAL", "TIPO_CREDITO"), data: at("DATA_INSCRICAO"), ajuizado: at("INDICADOR_AJUIZADO"), valor: at("VALOR_CONSOLIDADO"),
+    width: names.length,
+  };
+}
+
+/**
+ * Companies (CNPJ, principal debtor) with debts in active collection, totalled per company; the biggest ones are kept
+ * with their largest inscriptions and the people named co-liable on them. The result is saved next to the downloads,
+ * so a restarted import goes straight to the next step.
+ */
 async function readPgfn(quarter) {
-  /** cnpj14 → aggregate */
-  const debts = new Map();
-  /** inscription number → co-responsible people (name) */
-  const corresp = new Map();
-  for (const kind of TEST ? ["FGTS"] : ["Nao_Previdenciario", "Previdenciario", "FGTS"]) {
-    const path = await download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${kind}.zip`, `pgfn_${kind}.zip`);
-    log(`PGFN ${kind}: reading`);
+  const ck = join(WORK, `pgfn-${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
+  if (existsSync(ck)) {
+    const j = JSON.parse(readFileSync(ck, "utf8"));
+    log(`PGFN: using the saved result (${j.candidates.length.toLocaleString()} companies)`);
+    return j;
+  }
+  const kinds = TEST ? ["FGTS"] : ["Nao_Previdenciario", "Previdenciario", "FGTS"];
+  const paths = {};
+  const cols = {};
+  for (const kind of kinds) {
+    paths[kind] = await download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${kind}.zip`, `pgfn_${kind}.zip`);
+    cols[kind] = await pgfnHeader(paths[kind]);
+  }
+  const ACTIVE = ["EM COBRAN", ";PRINCIPAL;", ";PESSOA JUR"];
+  const grepCmd = (kind, pats) =>
+    `unzip -p "${paths[kind].replace(/\\/g, "/")}"` + pats.map((p) => ` | LC_ALL=C grep -a -i -F -- "${p}"`).join("");
+
+  // Pass 1 — awk totals every company's debts in active collection across the three files and hands over only the
+  // companies at or above the minimum. (22+ million rows: far too many to total in JavaScript.)
+  log(`PGFN: totalling company debts`);
+  const parts = kinds.map((k) => `${grepCmd(k, ACTIVE)} | LC_ALL=C awk -F';' '{ print $${cols[k].doc + 1} ";" $${cols[k].valor + 1} }'`);
+  const sumCmd = `( ${parts.join(" ; ")} ) | LC_ALL=C awk -F';' '{ s[$1] += $2 } END { for (k in s) if (s[k] >= ${MIN_BRL}) printf "%s;%.2f\\n", k, s[k] }'`;
+  const totals = new Map();
+  {
+    const p = spawn("sh", ["-c", sumCmd], { stdio: ["ignore", "pipe", "inherit"] });
+    p.stdout.setEncoding("latin1");
+    for await (const line of createInterface({ input: p.stdout, crlfDelay: Infinity })) {
+      const i = line.lastIndexOf(";");
+      if (i > 0) totals.set(line.slice(0, i), Number(line.slice(i + 1)));
+    }
+  }
+  // The biggest debtors first; take extra because some are inactive or have no registered phone.
+  const top = [...totals.entries()].filter(([doc]) => digitsOnly(doc).length === 14).sort((a, b) => b[1] - a[1]).slice(0, MAX_LEADS * 3);
+  log(`${totals.size.toLocaleString()} companies owe at least ${brl(MIN_BRL)} in active collection; reading the largest ${top.length.toLocaleString()}`);
+  totals.clear();
+
+  // Pass 2 — details for those companies only: name, state, dates, in-court flag, kinds and their largest inscriptions.
+  /** formatted CNPJ (as in the file) → aggregate */
+  const debts = new Map(top.map(([doc]) => [doc, null]));
+  for (const kind of kinds) {
+    const h = cols[kind];
+    const p = spawn("sh", ["-c", grepCmd(kind, ACTIVE)], { stdio: ["ignore", "pipe", "inherit"] });
+    p.stdout.setEncoding("latin1");
     let n = 0;
-    for await (const line of zipLines(path)) {
-      if (line.startsWith("CPF_CNPJ")) continue;
+    for await (const line of createInterface({ input: p.stdout, crlfDelay: Infinity })) {
+      const doc = line.slice(0, line.indexOf(";"));
+      if (!debts.has(doc)) continue;
       const c = line.split(";");
-      if (c.length < 13) continue;
-      n++;
-      // CPF_CNPJ;TIPO_PESSOA;TIPO_DEVEDOR;NOME_DEVEDOR;UF_DEVEDOR;UNIDADE_RESPONSAVEL;NUMERO_INSCRICAO;TIPO_SITUACAO_INSCRICAO;
-      // SITUACAO_INSCRICAO;RECEITA_PRINCIPAL;DATA_INSCRICAO;INDICADOR_AJUIZADO;VALOR_CONSOLIDADO  (FGTS has the same first columns)
-      const [doc, pessoa, tipo, nome, uf, unidade, insc, tipoSit, sit, receita, data, ajuizado, valor] = c;
-      if (!/em cobran/i.test(tipoSit)) continue; // only debts actively being collected (not suspended / guaranteed / in instalments)
-      if (tipo === "CORRESPONSAVEL") {
-        if (/f[ií]sica/i.test(pessoa) && nome) {
-          const a = corresp.get(insc) ?? [];
-          if (a.length < 4 && !a.includes(nome)) a.push(nome);
-          corresp.set(insc, a);
-        }
-        continue;
-      }
-      if (tipo !== "PRINCIPAL" || !/jur[ií]dica/i.test(pessoa)) continue;
-      const cnpj = digitsOnly(doc);
-      if (cnpj.length !== 14) continue;
-      const v = Number(valor);
+      if (c.length < h.width) continue;
+      const tipo = c[h.tipo], tipoSit = c[h.tipoSit], pessoa = c[h.pessoa];
+      if (!/^principal$/i.test(tipo) || !/em cobran/i.test(tipoSit) || !/jur/i.test(pessoa)) continue;
+      const v = Number(c[h.valor]);
       if (!Number.isFinite(v) || v <= 0) continue;
-      let d = debts.get(cnpj);
-      if (!d) debts.set(cnpj, (d = { cnpj, name: nome, uf, total: 0, count: 0, inCourt: false, first: null, last: null, kinds: new Set(), ins: [] }));
+      n++;
+      let d = debts.get(doc);
+      if (!d) debts.set(doc, (d = { cnpj: digitsOnly(doc), name: c[h.nome], uf: c[h.uf], total: 0, count: 0, inCourt: false, first: null, last: null, kinds: [], ins: [] }));
+      const sit = c[h.sit], ajuizado = c[h.ajuizado] ?? "";
       d.total += v;
       d.count++;
-      if (/sim/i.test(ajuizado) || /ajuizada/i.test(sit)) d.inCourt = true;
-      const iso = dateIso(data);
+      const court = /^s/i.test(ajuizado) || /ajuizada/i.test(sit);
+      if (court) d.inCourt = true;
+      const iso = dateIso(c[h.data]);
       if (iso && (!d.first || iso < d.first)) d.first = iso;
       if (iso && (!d.last || iso > d.last)) d.last = iso;
-      d.kinds.add(kind === "Nao_Previdenciario" ? "tax" : kind === "Previdenciario" ? "social security" : "FGTS");
+      const k = KIND_LABEL[kind];
+      if (!d.kinds.includes(k)) d.kinds.push(k);
       if (v >= 1000) {
-        d.ins.push({ n: insc, r: receita, d: iso, s: sit, a: /sim/i.test(ajuizado), v: Math.round(v * 100) / 100, k: kind, u: (unidade || "").trim() });
+        d.ins.push({ n: c[h.insc], r: c[h.receita], d: iso, s: sit, a: court, v: Math.round(v * 100) / 100, k: kind, u: (c[h.unidade] || "").trim() });
         if (d.ins.length > 12) {
           d.ins.sort((a, b) => b.v - a.v);
           d.ins.length = 8;
         }
       }
     }
-    log(`PGFN ${kind}: ${n.toLocaleString()} rows; ${debts.size.toLocaleString()} companies so far`);
-    done(path);
+    log(`PGFN ${kind}: ${n.toLocaleString()} debts read for the selected companies`);
   }
-  return { debts, corresp };
+  const candidates = [...debts.values()].filter((d) => d && d.total >= MIN_BRL).sort((a, b) => b.total - a.total);
+  debts.clear();
+  for (const d of candidates) {
+    d.ins.sort((a, b) => b.v - a.v);
+    if (d.ins.length > 8) d.ins.length = 8;
+  }
+
+  // Pass 3 — people named co-liable (corresponsáveis) on those companies' inscriptions.
+  const needed = new Set(candidates.flatMap((d) => d.ins.map((x) => x.n)));
+  const corresp = {};
+  for (const kind of kinds) {
+    const h = cols[kind];
+    for await (const line of zipGrep(paths[kind], ["EM COBRAN", ";CORRESPONSAVEL;", ";PESSOA F"])) {
+      const c = line.split(";");
+      const insc = c[h.insc];
+      const nome = c[h.nome];
+      if (!needed.has(insc) || !nome) continue;
+      const a = (corresp[insc] ??= []);
+      if (a.length < 4 && !a.includes(nome)) a.push(nome);
+    }
+    log(`PGFN ${kind}: co-liable people read`);
+  }
+  writeFileSync(ck, JSON.stringify({ candidates, corresp }));
+  log(`${candidates.length.toLocaleString()} companies owe at least ${brl(MIN_BRL)} in active collection`);
+  return { candidates, corresp };
 }
 
 // ---------- 2. Receita Federal CNPJ register ----------
@@ -186,7 +279,19 @@ function brPhone(ddd, num) {
   const n = digitsOnly(num);
   if (d.length !== 2 || !(n.length === 8 || n.length === 9)) return null;
   if (/^(\d)\1+$/.test(n)) return null; // 00000000, 99999999…
-  return { e164: `+55${d}${n}`, mobile: n.length === 9 && n.startsWith("9") };
+  return upgradePhone({ e164: `+55${d}${n}`, mobile: n.length === 9 && n.startsWith("9") });
+}
+
+/**
+ * The register keeps 8 digits per number. Under Anatel's national numbering rule every mobile gained a leading 9
+ * (completed 2016); mobiles start 6–9 and landlines 2–5. So an 8-digit number starting 6–9 is a mobile in its old form:
+ * today's number is 9 + those 8 digits. Landlines are left as they are.
+ */
+function upgradePhone(p) {
+  if (!p) return p;
+  const m = /^\+55(\d{2})(\d{8})$/.exec(p.e164);
+  if (m && /^[6-9]/.test(m[2])) return { e164: `+55${m[1]}9${m[2]}`, mobile: true, upgraded: true, filed: p.e164 };
+  return p;
 }
 
 // Partners who own the company (sócio, titular, empresário) vs those who only run it.
@@ -220,18 +325,24 @@ async function main() {
     }
   }));
 
-  const { debts, corresp } = await readPgfn(quarter);
-  // The biggest debtors first; take extra because some are inactive or have no registered phone.
-  const candidates = [...debts.values()].filter((d) => d.total >= MIN_BRL).sort((a, b) => b.total - a.total).slice(0, MAX_LEADS * 3);
-  debts.clear();
+  const pg0 = await readPgfn(quarter);
+  const candidates = pg0.candidates;
+  const corresp = new Map(Object.entries(pg0.corresp));
   const want = new Map(candidates.map((d) => [d.cnpj, d]));
   const bases = new Set(candidates.map((d) => d.cnpj.slice(0, 8)));
-  log(`${candidates.length.toLocaleString()} companies owe at least ${brl(MIN_BRL)} in active collection`);
 
   const [municipios, quals] = await Promise.all([lookup(month, "Municipios"), lookup(month, "Qualificacoes")]);
 
+  const rfbCk = join(WORK, `rfb-${month}-${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
+  let estab = new Map();
+  let socios = new Map();
+  if (existsSync(rfbCk)) {
+    const j = JSON.parse(readFileSync(rfbCk, "utf8"));
+    estab = new Map(Object.entries(j.estab));
+    socios = new Map(Object.entries(j.socios));
+    log(`Receita Federal: using the saved result (${estab.size.toLocaleString()} establishments)`);
+  } else {
   // Establishments: phones, trade name, status, address — only the debtor's own establishment (same full CNPJ).
-  const estab = new Map();
   for (let i = TEST ? 1 : 0; i <= (TEST ? 1 : 9); i++) {
     const path = await rfbFile(month, `Estabelecimentos${i}`);
     for await (const line of zipLines(path)) {
@@ -254,7 +365,6 @@ async function main() {
   }
 
   // Partners (QSA) for those companies.
-  const socios = new Map();
   for (let i = TEST ? 1 : 0; i <= (TEST ? 1 : 9); i++) {
     const path = await rfbFile(month, `Socios${i}`);
     for await (const line of zipLines(path)) {
@@ -272,12 +382,16 @@ async function main() {
     done(path);
   }
 
+  writeFileSync(rfbCk, JSON.stringify({ estab: Object.fromEntries(estab), socios: Object.fromEntries(socios) }));
+  }
+
   // Build the leads.
   const leads = [];
   let inactive = 0, noPhone = 0;
   for (const d of candidates) {
     const e = estab.get(d.cnpj);
     if (!e || e.situacao !== "02") { inactive++; continue; } // 02 = ATIVA
+    e.phones = e.phones.map((p) => (p.upgraded ? p : upgradePhone(p)));
     const phone = e.phones.find((p) => p.mobile) ?? e.phones[0];
     if (!phone) { noPhone++; continue; }
     const partners = (socios.get(d.cnpj.slice(0, 8)) ?? []).sort((a, b) => RANK(a.qual) - RANK(b.qual));
@@ -317,7 +431,7 @@ async function main() {
       phone_line_type: phone.mobile ? "mobile" : "landline",
       phone_source: SOURCE,
       phone_owner_match: owner ? "CONFIRMED" : "OFFICIAL",
-      phone_note: `The company's own registered phone in the federal CNPJ register (${month})${who ? `; registered partner ${who.name}, ${who.qual}${who.since ? ` since ${who.since}` : ""}` : ""}`,
+      phone_note: `The company's own registered phone in the federal CNPJ register (${month})${phone.upgraded ? `, filed as ${phone.filed} — a mobile written with 8 digits; shown with the leading 9 Anatel added to every mobile number` : ""}${who ? `; registered partner ${who.name}, ${who.qual}${who.since ? ` since ${who.since}` : ""}` : ""}`,
       gov_contact: { source: SOURCE, url: "https://solucoes.receita.fazenda.gov.br/Servicos/cnpjreva/Cnpjreva_Solicitacao.asp", id: `CNPJ ${fmtCnpj(d.cnpj)}`, name: who?.name ?? cap(d.name), title: who ? who.qual : "Company registration", phone: phone.e164, owner },
       cl_url: "https://www.listadevedores.pgfn.gov.br/",
       raw: {
@@ -334,7 +448,7 @@ async function main() {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 2 });
   const c = await pool.connect();
   try {
-    await c.query(`alter table nexgen.leads add column if not exists currency text not null default 'USD'`);
+    // The leads table (and its currency/country columns) is created by the app; this login may only write rows.
     const COLS = `external_case_id text, category text, source text, country text, currency text, case_name text, case_number text,
       company_name text, dba text, distress_type text, debt_amount numeric, tax_debt numeric, debt_amount_text text, creditor_summary text,
       filing_date date, figures_source text, biz_city text, biz_state text, biz_address text, founder_full_name text, founder_first_name text,

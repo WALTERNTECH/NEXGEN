@@ -1,7 +1,7 @@
 "use client";
 import { Skeleton } from "@/components/Skeleton";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useFeed } from "@/components/feed";
 import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
@@ -112,103 +112,138 @@ function Backfill() {
   );
 }
 
+interface ListResult {
+  leads: Lead[];
+  total: number;
+  to_send: number;
+  owed: Record<string, number>;
+  counts: Record<string, number>;
+  kinds: Record<string, number>;
+}
+const PAGE = 100;
+
 export default function LeadsPage() {
-  const [run, setRun] = useState(false);
-  const { feed, search, refresh } = useFeed();
+  const [run, setRun] = useState<string[] | null>(null);
+  const { feed, search, refresh, toast } = useFeed();
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
   const [kind, setKind] = useState<TaxKind | "all">("all");
-  const [source, setSource] = useState<Source>("all");
-  const [showBuilder, setShowBuilder] = useState(true);
-  const [showBackfill, setShowBackfill] = useState(false);
+  const [data, setData] = useState<ListResult | null>(null);
+  const [shownCount, setShownCount] = useState(PAGE);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     const p = new URL(window.location.href).searchParams;
     const c = p.get("cat");
     const f = p.get("filter");
-    const src = p.get("source");
     if (c && (GROUPS as string[]).includes(c)) setCat(c as Group);
     if (f && FILTERS.some((x) => x.id === f)) setFilter(f as Filter);
-    if (src === "backfill" || src === "all" || src === "incoming") setSource(src);
   }, []);
 
-  const all = feed?.leads ?? [];
-  const term = search.trim().toLowerCase();
-  const bySearch = useMemo(
-    () =>
-      term
-        ? all.filter((l) =>
-            [l.company_name, l.dba, l.founder_full_name, l.direct_email, l.direct_mobile, l.case_number, l.case_name, l.court_name, l.judge]
-              .filter(Boolean)
-              .some((v) => String(v).toLowerCase().includes(term)),
-          )
-        : all,
-    [all, term],
+  const term = search.trim();
+  const query = useCallback(
+    (limit: number, extra = "") =>
+      `/api/leads/list?group=${cat}&kind=${kind}&filter=${filter}&q=${encodeURIComponent(term)}&limit=${limit}${extra}`,
+    [cat, kind, filter, term],
   );
-  const bySource = bySearch.filter((l) => (source === "all" ? true : source === "backfill" ? l.is_historical_backfill : !l.is_historical_backfill));
-  const f = FILTERS.find((x) => x.id === filter)!;
-  const inFilter = bySource.filter(f.test);
-  const inGroup = cat === "all" ? inFilter : inFilter.filter((l) => groupOf(l) === cat);
-  const shown = cat === "tax" && kind !== "all" ? inGroup.filter((l) => taxKindOf(l) === kind) : inGroup;
-  const kindCount = (k: TaxKind) => inGroup.filter((l) => taxKindOf(l) === k).length;
-  const catCount = (c: Group | "all") => (c === "all" ? inFilter.length : inFilter.filter((l) => groupOf(l) === c).length);
-  const unseen = all.filter(isNew).length;
-  const sum = (key: "debt_amount" | "tax_debt", cur = "USD") => shown.filter((l) => (l.currency ?? "USD") === cur).reduce((s, l) => s + (Number(l[key]) || 0), 0);
-  const totals = ["USD", "BRL"].map((c) => money(sum("debt_amount", c) || sum("tax_debt", c), c)).filter(Boolean).join(" + ");
+
+  // New filters: start again from the first page.
+  useEffect(() => {
+    setShownCount(PAGE);
+  }, [cat, kind, filter, term]);
+
+  // Load (and reload whenever the dashboard refreshes, e.g. after ticking Contacted) the pages shown so far.
+  const tickStamp = feed?.lastTick ?? null;
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      api<ListResult>(query(shownCount))
+        .then((r) => live && setData(r))
+        .catch((e) => live && toast((e as Error).message, true));
+    }, term ? 250 : 0);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query, shownCount, tickStamp, term, toast]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setShownCount((n) => n + PAGE);
+    setLoadingMore(false);
+  };
+
+  const shown = data?.leads ?? [];
+  const total = data?.total ?? 0;
+  const counts = data?.counts ?? {};
+  const kinds = data?.kinds ?? {};
+  const totals = ["USD", "BRL"].map((c) => money(data?.owed?.[c] ?? 0, c)).filter(Boolean).join(" + ");
 
   const download = () => {
     const blob = new Blob([csv(shown)], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `nexgen-leads-${cat}-${source}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `nexgen-leads-${cat}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
   };
 
-  const toSend = shown.filter((l) => canWhatsApp(l) && !l.reached_at).length;
+  const startRun = async () => {
+    try {
+      const r = await api<{ ids: string[] }>(query(1, "&ids=1"));
+      if (!r.ids.length) return toast("Every lead here that can get WhatsApp is already ticked Contacted");
+      setRun(r.ids);
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
 
-  if (!feed) return <Skeleton />;
+  if (!feed || !data) return <Skeleton />;
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>{cat === "all" ? "Leads" : cat === "tax" && kind !== "all" ? TAX_KIND_NAME[kind] : GROUP_NAME[cat]}</h1>
-          <p>
-            {`${shown.length} lead${shown.length === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}`}
-          </p>
+          <p>{`${total.toLocaleString()} lead${total === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}`}</p>
         </div>
         <div className="row">
-          {unseen > 0 && (
+          {(counts.unseen ?? 0) > 0 && (
             <button className="btn" onClick={() => api("/api/leads/bulk", { method: "POST", json: { action: "seen" } }).then(refresh)}>
-              Mark all seen ({unseen})
+              Mark all seen ({counts.unseen.toLocaleString()})
             </button>
           )}
-          <button className="btn primary" onClick={() => setRun(true)} disabled={!toSend} title="Goes through every lead not yet contacted, one after another">
-            Send WhatsApp ({toSend})
+          <button className="btn primary" onClick={startRun} disabled={!data.to_send} title="Goes through every lead here not yet contacted, one after another">
+            Send WhatsApp ({data.to_send.toLocaleString()})
           </button>
-          <button className="btn" onClick={download} disabled={!shown.length}>
+          <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">
             <IDownload />
             CSV
           </button>
         </div>
       </div>
 
-
-      {run && <SendRun leads={shown} onClose={() => setRun(false)} />}
+      {run && <SendRun ids={run} onClose={() => setRun(null)} />}
 
       <div className="tabs" role="tablist">
         {(["all", ...GROUPS] as const).map((c) => (
-          <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? "on" : ""} onClick={() => {
-            setCat(c);
-            setKind("all");
-          }} title={c === "all" ? undefined : GROUP_HINT[c]}>
+          <button
+            key={c}
+            role="tab"
+            aria-selected={cat === c}
+            className={cat === c ? "on" : ""}
+            onClick={() => {
+              setCat(c);
+              setKind("all");
+            }}
+            title={c === "all" ? undefined : GROUP_HINT[c]}
+          >
             {c !== "all" && (
               <span className="cat">
                 <i style={{ background: GROUP_COLOR[c] }} />
               </span>
             )}
             {c === "all" ? "All" : GROUP_NAME[c]}
-            <span className="n">{catCount(c)}</span>
+            <span className="n">{(counts[c] ?? 0).toLocaleString()}</span>
           </button>
         ))}
       </div>
@@ -216,11 +251,11 @@ export default function LeadsPage() {
       {cat === "tax" && (
         <div className="chips" style={{ marginBottom: 10 }}>
           <button className={`chip ${kind === "all" ? "on" : ""}`} onClick={() => setKind("all")}>
-            All tax records <span className="n">{inGroup.length}</span>
+            All tax records <span className="n">{(counts.tax ?? 0).toLocaleString()}</span>
           </button>
-          {TAX_KINDS.filter((k) => kindCount(k) > 0).map((k) => (
+          {TAX_KINDS.filter((k) => (kinds[k] ?? 0) > 0).map((k) => (
             <button key={k} className={`chip ${kind === k ? "on" : ""}`} onClick={() => setKind(k)} title={TAX_KIND_HINT[k]}>
-              {TAX_KIND_NAME[k]} <span className="n">{kindCount(k)}</span>
+              {TAX_KIND_NAME[k]} <span className="n">{kinds[k].toLocaleString()}</span>
             </button>
           ))}
         </div>
@@ -242,11 +277,18 @@ export default function LeadsPage() {
           empty={
             <>
               <b>Nothing matches</b>
-              {term ? `No lead matches “${search}”.` : source === "backfill" ? "Run a backfill to load older filings." : "Try another tab or filter."}
+              {term ? `No lead matches “${search}”.` : "Try another tab or filter."}
             </>
           }
         />
       </div>
+      {shown.length < total && (
+        <div className="row" style={{ justifyContent: "center", margin: "14px 0" }}>
+          <button className="btn" onClick={loadMore} disabled={loadingMore}>
+            Show more ({shown.length.toLocaleString()} of {total.toLocaleString()})
+          </button>
+        </div>
+      )}
     </>
   );
 }

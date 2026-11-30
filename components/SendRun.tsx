@@ -14,14 +14,31 @@ import { api, canWhatsApp, money, phoneTag, placeOf, prettyPhone, waLink, waMess
  * It never sends by itself: WhatsApp only lets a business send automatically to people who agreed to receive messages,
  * and automated messages to everyone else get the sending number banned.
  */
-export function SendRun({ leads, onClose }: { leads: Lead[]; onClose: () => void }) {
+export function SendRun({ ids, onClose }: { ids: string[]; onClose: () => void }) {
   const { feed, refresh, toast } = useFeed();
-  const [queue] = useState(() => leads.filter((l) => canWhatsApp(l) && !l.reached_at));
+  // The run covers every matching lead (it can be thousands): each one is loaded when its turn comes.
+  const [queue] = useState(() => ids);
   const [i, setI] = useState(0);
   const [opened, setOpened] = useState(false);
   const [sent, setSent] = useState(0);
   const [busy, setBusy] = useState(false);
-  const l = queue[i];
+  const [cache, setCache] = useState<Record<string, Lead | null>>({});
+  useEffect(() => {
+    for (const id of queue.slice(i, i + 3)) {
+      if (id in cache) continue;
+      setCache((c) => ({ ...c, [id]: null }));
+      api<{ lead: Lead }>(`/api/leads/${id}`)
+        .then((r) => setCache((c) => ({ ...c, [id]: r.lead })))
+        .catch(() => setCache((c) => ({ ...c, [id]: null })));
+    }
+  }, [i, queue, cache]);
+  const cur = queue[i] ? cache[queue[i]] : undefined;
+  // Skip anything ticked meanwhile or that turned out not to be WhatsApp-able.
+  useEffect(() => {
+    if (cur && (cur.reached_at || !canWhatsApp(cur))) setI((n) => n + 1);
+  }, [cur]);
+  const l = cur && !cur.reached_at && canWhatsApp(cur) ? cur : undefined;
+  const loading = Boolean(queue[i]) && !l;
   const link = l ? waLink(l, feed?.wa?.template, feed?.wa?.my_name) : undefined;
 
   const next = useCallback(() => {
@@ -73,7 +90,7 @@ export function SendRun({ leads, onClose }: { leads: Lead[]; onClose: () => void
           <div>
             <b>WhatsApp send run</b>
             <div className="small">
-              {l ? `Lead ${i + 1} of ${queue.length}` : "Finished"} · {sent} sent
+              {l || loading ? `Lead ${i + 1} of ${queue.length}` : "Finished"} · {sent} sent
             </div>
           </div>
           <button className="iconbtn" onClick={close} aria-label="Close">
@@ -86,6 +103,8 @@ export function SendRun({ leads, onClose }: { leads: Lead[]; onClose: () => void
 
         {!queue.length ? (
           <p className="small">Every lead that can get WhatsApp is already ticked Contacted.</p>
+        ) : loading ? (
+          <p className="small">Loading the next lead…</p>
         ) : !l ? (
           <p>
             Done — {sent} message{sent === 1 ? "" : "s"} sent and ticked Contacted.
