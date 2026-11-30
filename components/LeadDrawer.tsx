@@ -7,7 +7,7 @@ import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { ContactedBox } from "./LeadList";
 import { waLink, waMessage } from "./util";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
-import { canWhatsApp, placeOf } from "./util";
+import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR } from "./util";
 import { money } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
@@ -138,8 +138,8 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="row" style={{ gap: 8, marginBottom: 6 }}>
               <span className="cat">
-                <i style={{ background: CAT_COLOR[l.category] }} />
-                {CAT_NAME[l.category]}
+                <i style={{ background: GROUP_COLOR[groupOf(l)] }} />
+                {GROUP_NAME[groupOf(l)]}
               </span>
               {l.is_historical_backfill && <span className="pill gray">BACKFILL</span>}
               <span className={`pill ${st.tone}`}>{st.label}</span>

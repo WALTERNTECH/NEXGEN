@@ -304,7 +304,7 @@ export async function refreshDetails(budgetMs = 25_000, onlyId?: string): Promis
       onlyId
         ? `select id, category, external_case_id, company_name, founder_full_name, status, is_historical_backfill, raw, case_name, case_number, court_id, court_name, filing_date::text as filing_date, judge, trustee, cl_url, is_individual, direct_email, debt_amount, owner_lookup_at from leads where id = $1`
         : `select id, category, external_case_id, company_name, founder_full_name, status, is_historical_backfill, raw, case_name, case_number, court_id, court_name, filing_date::text as filing_date, judge, trustee, cl_url, is_individual, direct_email, debt_amount, owner_lookup_at from leads
-           where source = 'courtlistener' and (not is_historical_backfill or direct_email is not null or is_individual)
+           where source = 'courtlistener' and category in ('tax', 'debt') and (not is_historical_backfill or direct_email is not null or is_individual)
              and (details_checked_at is null
                   or ((debt_amount is null or founder_full_name is null) and filing_date > current_date - 90 and details_checked_at < now() - interval '1 day'))
            order by (direct_email is not null and details_checked_at is null) desc, (is_individual and details_checked_at is null) desc,
@@ -1253,11 +1253,14 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
     }
   };
   await setSetting("last_tick_at", new Date().toISOString());
-  // Lawsuits (CourtListener) were removed: cases still waiting for judgment are not collected, read or bought.
+  // Lawsuits: debts taken to court to be collected (lender v. business, United States v. business). Bankruptcy is not collected.
+  await step("ingest", () => ingest(opts.forceIngest));
+  await step("details", () => refreshDetails(Math.max(5_000, 30_000 - (Date.now() - t0))));
   await step("tax arrears", () => importCdtfa());
   await step("state tax lists", () => importStateTaxes());
   await step("apify liens", () => runApifyFeeds());
   await step("bank defaults", () => importSba(Math.max(5_000, 25_000 - (Date.now() - t0))));
+  await step("pacer", () => buyFigures(6_000));
   await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
   // Email is no longer part of NEXGEN: no auto-queue, sending, inbox-placement tests or inbox reading.

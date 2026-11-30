@@ -5,7 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, placeOf, money, waLink } from "./util";
+import { canWhatsApp, phoneTag, placeOf, money, waLink, groupOf, GROUP_NAME, GROUP_COLOR } from "./util";
 
 /** "Contacted" — tick it once you've called or messaged them. */
 export function ContactedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
@@ -286,8 +286,8 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     <div className="small muted">{placeOf(l)}</div>
                     <div className="small">
                       <span className="cat" style={{ marginRight: 8 }}>
-                        <i style={{ background: CAT_COLOR[l.category] }} />
-                        {CAT_LABEL[l.category]}
+                        <i style={{ background: GROUP_COLOR[groupOf(l)] }} />
+                        {GROUP_NAME[groupOf(l)]}
                       </span>
                       {l.distress_type}
                     </div>
@@ -341,8 +341,8 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                   <div className="small muted">{placeOf(l)}</div>
                   <div className="small">
                     <span className="cat" style={{ marginRight: 6 }}>
-                      <i style={{ background: CAT_COLOR[l.category] }} />
-                      {CAT_LABEL[l.category]}
+                      <i style={{ background: GROUP_COLOR[groupOf(l)] }} />
+                      {GROUP_NAME[groupOf(l)]}
                     </span>
                     {money(l.debt_amount, l.currency) ? `${money(l.debt_amount, l.currency)} · ` : ""}
                     {money(l.tax_debt, l.currency) && money(l.tax_debt, l.currency) !== money(l.debt_amount, l.currency) ? `Tax ${money(l.tax_debt, l.currency)} · ` : ""}

@@ -7,6 +7,7 @@ import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
 import { SendRun } from "@/components/SendRun";
+import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
 type Filter = "all" | "new" | "not_contacted" | "contacted" | "owner" | "whatsapp" | "us" | "br";
@@ -30,7 +31,7 @@ function csv(leads: Lead[]) {
     "court_name", "judge", "trustee", "creditor_summary", "is_historical_backfill", "cl_url",
   ];
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = leads.map((l) => [...cols.map((c) => esc(c === "category" ? CAT_LABEL[l.category] : l[c])), esc(contactState(l).label)].join(","));
+  const rows = leads.map((l) => [...cols.map((c) => esc(c === "category" ? GROUP_NAME[groupOf(l)] : l[c])), esc(contactState(l).label)].join(","));
   return [[...cols, "outreach"].join(","), ...rows].join("\n");
 }
 
@@ -112,7 +113,7 @@ function Backfill() {
 export default function LeadsPage() {
   const [run, setRun] = useState(false);
   const { feed, search, refresh } = useFeed();
-  const [cat, setCat] = useState<Category | "all">("all");
+  const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
   const [source, setSource] = useState<Source>("all");
   const [showBuilder, setShowBuilder] = useState(true);
@@ -123,7 +124,7 @@ export default function LeadsPage() {
     const c = p.get("cat");
     const f = p.get("filter");
     const src = p.get("source");
-    if (c && (CATS as string[]).includes(c)) setCat(c as Category);
+    if (c && (GROUPS as string[]).includes(c)) setCat(c as Group);
     if (f && FILTERS.some((x) => x.id === f)) setFilter(f as Filter);
     if (src === "backfill" || src === "all" || src === "incoming") setSource(src);
   }, []);
@@ -144,8 +145,8 @@ export default function LeadsPage() {
   const bySource = bySearch.filter((l) => (source === "all" ? true : source === "backfill" ? l.is_historical_backfill : !l.is_historical_backfill));
   const f = FILTERS.find((x) => x.id === filter)!;
   const inFilter = bySource.filter(f.test);
-  const shown = cat === "all" ? inFilter : inFilter.filter((l) => l.category === cat);
-  const catCount = (c: Category | "all") => (c === "all" ? inFilter.length : inFilter.filter((l) => l.category === c).length);
+  const shown = cat === "all" ? inFilter : inFilter.filter((l) => groupOf(l) === cat);
+  const catCount = (c: Group | "all") => (c === "all" ? inFilter.length : inFilter.filter((l) => groupOf(l) === c).length);
   const unseen = all.filter(isNew).length;
   const sum = (key: "debt_amount" | "tax_debt", cur = "USD") => shown.filter((l) => (l.currency ?? "USD") === cur).reduce((s, l) => s + (Number(l[key]) || 0), 0);
   const totals = ["USD", "BRL"].map((c) => money(sum("debt_amount", c) || sum("tax_debt", c), c)).filter(Boolean).join(" + ");
@@ -166,7 +167,7 @@ export default function LeadsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>{cat === "all" ? "Leads" : CAT_NAME[cat]}</h1>
+          <h1>{cat === "all" ? "Leads" : GROUP_NAME[cat]}</h1>
           <p>
             {`${shown.length} lead${shown.length === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}`}
           </p>
@@ -191,14 +192,14 @@ export default function LeadsPage() {
       {run && <SendRun leads={shown} onClose={() => setRun(false)} />}
 
       <div className="tabs" role="tablist">
-        {(["all", ...CATS] as const).map((c) => (
-          <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? "on" : ""} onClick={() => setCat(c)}>
+        {(["all", ...GROUPS] as const).map((c) => (
+          <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? "on" : ""} onClick={() => setCat(c)} title={c === "all" ? undefined : GROUP_HINT[c]}>
             {c !== "all" && (
               <span className="cat">
-                <i style={{ background: CAT_COLOR[c] }} />
+                <i style={{ background: GROUP_COLOR[c] }} />
               </span>
             )}
-            {c === "all" ? "All" : CAT_NAME[c]}
+            {c === "all" ? "All" : GROUP_NAME[c]}
             <span className="n">{catCount(c)}</span>
           </button>
         ))}

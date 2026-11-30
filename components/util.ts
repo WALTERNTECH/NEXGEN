@@ -53,6 +53,8 @@ export interface Lead {
   country?: string | null;
   currency?: string | null;
   reached_at?: string | null;
+  /** The debt has been taken to court to be collected (a lawsuit, or Brazil's execução fiscal). */
+  in_court?: boolean | null;
   gov_phone_checked_at?: string | null;
   source_seen_at?: string | null;
   owner_lookup_at?: string | null;
@@ -142,6 +144,24 @@ export const CAT_NAME: Record<Category, string> = {
 export const CAT_COLOR: Record<Category, string> = { court: "var(--court)", tax: "var(--tax)", debt: "var(--debt)" };
 export const CAT_HEX: Record<Category, string> = { court: "#2a78d6", tax: "#eb6834", debt: "#1baf7a" };
 export const CATS: Category[] = ["tax", "debt"];
+
+/**
+ * How leads are grouped on screen: debts not taken to court (tax, commercial) and debts that have been taken to court to
+ * be collected (lawsuits). Stored categories stay as they are; the group is worked out from the record.
+ */
+export type Group = "tax" | "debt" | "suit";
+export const GROUPS: Group[] = ["tax", "debt", "suit"];
+export const GROUP_NAME: Record<Group, string> = { tax: "Tax Debt", debt: "Commercial Debt", suit: "Lawsuits" };
+export const GROUP_HINT: Record<Group, string> = {
+  tax: "Tax owed to a government, not taken to court",
+  debt: "Commercial debt (bank loans), not taken to court",
+  suit: "Debts taken to court to be collected — case, court and filing dates",
+};
+export const GROUP_COLOR: Record<Group, string> = { tax: "var(--tax)", debt: "var(--debt)", suit: "var(--court)" };
+export function groupOf(l: Pick<Lead, "category" | "in_court">): Group {
+  if (l.in_court) return "suit";
+  return l.category === "tax" ? "tax" : "debt";
+}
 
 export function daysSince(d: string | null) {
   if (!d) return null;

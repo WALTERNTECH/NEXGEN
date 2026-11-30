@@ -76,10 +76,9 @@ export async function buyFigures(budgetMs = 6_000): Promise<string> {
   let spent = await pacerSpentThisMonth();
   const want = await q<{ id: string; company_name: string; figures_doc: { id: number; pages: number | null; title: string } }>(
     `select l.id, l.company_name, l.figures_doc from leads l
-     where l.figures_doc is not null and l.debt_amount is null and l.direct_email is not null and l.source = 'courtlistener'
-       and l.category in ('court','debt') and l.status <> 'unsubscribed'
-       and l.checks is not null
-       and not exists (select 1 from jsonb_array_elements(l.checks->'checks') c where c->>'group' = 'contact' and (c->>'ok')::boolean = false)
+     where l.figures_doc is not null and l.debt_amount is null and l.source = 'courtlistener'
+       and l.direct_mobile is not null and l.phone_owner_match in ('CONFIRMED', 'OFFICIAL')
+       and l.category in ('tax','debt') and l.status <> 'unsubscribed'
        and not exists (select 1 from pacer_buys b where b.recap_document = (l.figures_doc->>'id')::bigint and b.status <> 'failed')
        and (select count(*) from pacer_buys b where b.lead_id = l.id) < 3
      order by l.filing_date desc nulls last limit 3`,

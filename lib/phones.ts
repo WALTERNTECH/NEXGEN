@@ -378,7 +378,7 @@ export async function govPhones(budgetMs = 12_000, onlyId?: string): Promise<str
   const t0 = Date.now();
   const rows = await q<Lead>(
     `select id, company_name, dba, is_individual, biz_state, court_id, founder_full_name, founder_first_name, founder_last_name from leads
-      where ${onlyId ? "id = $1" : `coalesce(source,'') not in ('test', 'courtlistener') and category in ('tax', 'debt') and direct_mobile is null and status <> 'unsubscribed'
+      where ${onlyId ? "id = $1" : `coalesce(source,'') <> 'test' and category in ('tax', 'debt') and direct_mobile is null and status <> 'unsubscribed'
         and (gov_phone_checked_at is null or gov_phone_checked_at < now() - interval '30 days')`}
       order by (coalesce(debt_amount, 0) > 0 or coalesce(tax_debt, 0) > 0) desc, gov_phone_checked_at asc nulls first, created_at desc limit 24`,
     onlyId ? [onlyId] : [],

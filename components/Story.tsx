@@ -80,6 +80,36 @@ function docketDeadlines(l: StoryLead) {
   return notes.filter((n) => /\b(due|deadline|answer|respond|response|hearing|set for|scheduled|show cause|default|judgment)\b/i.test(n.text)).slice(-6);
 }
 
+function daysAgo(d?: string | null) {
+  if (!d) return "";
+  const n = Math.floor((Date.now() - Date.parse(d)) / 86_400_000);
+  return Number.isFinite(n) && n >= 0 ? ` · ${n} day${n === 1 ? "" : "s"} ago` : "";
+}
+
+/** Every docket entry NEXGEN has read, newest first, as the court wrote it. */
+function DocketEntries({ l }: { l: StoryLead }) {
+  const notes = ((l as { case_notes?: { date?: string | null; no?: string | number | null; text: string }[] | null }).case_notes ?? []).slice().reverse();
+  if (!notes.length) return <Row k="Docket entries">None read yet{l.cl_url ? " — open the docket for the latest" : ""}</Row>;
+  return (
+    <details style={{ marginTop: 8 }}>
+      <summary className="small" style={{ cursor: "pointer" }}>
+        All docket entries ({notes.length}) — last on {fmtDate(notes[0].date ?? null, true)}
+      </summary>
+      <ul className="timeline" style={{ marginTop: 6 }}>
+        {notes.map((n, i) => (
+          <li key={i}>
+            <span className="small">
+              {n.date ? fmtDate(n.date, true) : ""}
+              {n.no ? ` · #${n.no}` : ""}
+            </span>{" "}
+            {n.text}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /**
  * Who the debt is owed to, where it is held or paid, and any deadline — only what the record itself states. Where the
  * record doesn't say, it says so instead of guessing.
@@ -100,7 +130,7 @@ function DebtFacts({ l, r }: { l: StoryLead; r: Raw }) {
           <a href="https://www.regularize.pgfn.gov.br/" target="_blank" rel="noreferrer">
             regularize.pgfn.gov.br
           </a>
-          ), searching CNPJ {r.cnpj_fmt ?? ""}
+          ), searching CNPJ {r.cnpj_fmt ?? ""}{r.in_court ? " — the same for inscriptions in court: the court enforces, PGFN collects" : ""}
         </Row>
         {offices.length > 0 && <Row k="PGFN office responsible">{offices.join("; ")}</Row>}
         <Row k="Deadline">
@@ -143,9 +173,18 @@ function DebtFacts({ l, r }: { l: StoryLead; r: Raw }) {
         {r.attorney && r.attorney.length > 0 && <Row k="Plaintiff's lawyers">{r.attorney.join("; ")}</Row>}
         <Row k="Court">{l.court_name ?? "—"}</Row>
         {l.case_number && <Row k="Case number">{l.case_number}</Row>}
+        {l.case_name && <Row k="Case">{l.case_name}</Row>}
+        <Row k="Case filed in court">
+          {fmtDate(l.filing_date, true)}
+          {daysAgo(l.filing_date)}
+        </Row>
+        {l.judge && <Row k="Judge">{l.judge}</Row>}
+        {r.party && r.party.length > 0 && <Row k="Parties on the docket">{r.party.join("; ")}</Row>}
         {r.suitNature && <Row k="Nature of suit">{r.suitNature}</Row>}
         {r.cause && <Row k="Cause">{r.cause}</Row>}
-        <Row k="Where it is paid">{notStated} — set by a judgment or a settlement in this case</Row>
+        <Row k="Where it is paid">
+          {tax ? "To the United States (IRS)" : `To the plaintiff, ${noParens(l.creditor_summary) || "the creditor"}`} — the court rules on the amount, it doesn&apos;t collect it. The docket gives no payment address.
+        </Row>
         <Row k="Deadlines on the docket">
           {dl.length ? (
             <ul className="timeline" style={{ margin: 0 }}>
@@ -159,6 +198,7 @@ function DebtFacts({ l, r }: { l: StoryLead; r: Raw }) {
             "None on the docket yet"
           )}
         </Row>
+        <DocketEntries l={l} />
       </>
     );
   }
@@ -232,7 +272,12 @@ export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] 
         <Row k="Source">{l.figures_source ?? (l.court_name ? `Court docket — ${l.court_name}` : "—")}</Row>
         <Row k="What it is">{l.distress_type ?? "—"}</Row>
         <DebtFacts l={l} r={r} />
-        <Row k={br ? "First inscribed" : l.source === "sba" ? "Charged off" : "Filed"}>{fmtDate(l.filing_date, true)}</Row>
+        {l.source !== "courtlistener" && (
+          <Row k={br ? "First inscribed" : l.source === "sba" ? "Charged off" : "Filed"}>
+            {fmtDate(l.filing_date, true)}
+            {daysAgo(l.filing_date)}
+          </Row>
+        )}
         {br && <Row k="In court">{r.in_court ? "Yes — at least one debt is already being collected in court" : "Not yet"}</Row>}
         {br && r.inscriptions && r.inscriptions.length > 0 && (
           <div className="story-table">
