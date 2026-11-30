@@ -3,7 +3,8 @@ import { createCipheriv, createDecipheriv, randomBytes, createHash } from "node:
 import { q, one } from "./db";
 
 export type Category = "tax" | "court" | "debt";
-export const CATEGORIES: Category[] = ["court", "tax", "debt"];
+/** Courts (bankruptcy) was removed — only tax debt and commercial debt are collected and shown. */
+export const CATEGORIES: Category[] = ["tax", "debt"];
 export const CATEGORY_LABEL: Record<Category, string> = { tax: "Tax Debt", court: "Courts", debt: "Commercial Debt" };
 export const CATEGORY_NAME: Record<Category, string> = {
   court: "Courts",

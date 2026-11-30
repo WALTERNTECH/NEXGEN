@@ -5,7 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, websiteOf, placeOf, money, waLink } from "./util";
+import { canWhatsApp, phoneTag, placeOf, money, waLink } from "./util";
 
 /** "Contacted" — tick it once you've called or messaged them. */
 export function ContactedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
@@ -129,19 +129,6 @@ function Email({ l }: { l: Lead }) {
   );
 }
 
-/** One line: the company's website, opens in a new tab. */
-function Website({ l }: { l: Lead }) {
-  const w = websiteOf(l);
-  if (!w) return null;
-  return (
-    <div className="cl">
-      <IGlobe />
-      <a className="cl-v" href={w.href} target="_blank" rel="noreferrer" title={w.domain} onClick={(e) => e.stopPropagation()}>
-        {w.domain}
-      </a>
-    </div>
-  );
-}
 
 export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; selectable?: boolean; empty?: React.ReactNode }) {
   const { openLead, fresh, toast, refresh, feed } = useFeed();
@@ -317,7 +304,6 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                     {l.founder_title && <div className="small">{l.founder_title}</div>}
                   </td>
                   <td className="contact-cell">
-                    <Website l={l} />
                     <Phone l={l} />
                     {!l.direct_email && !l.direct_mobile && <span className="muted">—</span>}
                   </td>

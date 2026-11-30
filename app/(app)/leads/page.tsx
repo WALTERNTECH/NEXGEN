@@ -6,6 +6,7 @@ import { useFeed } from "@/components/feed";
 import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
+import { SendRun } from "@/components/SendRun";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
 type Filter = "all" | "new" | "not_contacted" | "contacted" | "owner" | "whatsapp" | "us" | "br";
@@ -109,6 +110,7 @@ function Backfill() {
 }
 
 export default function LeadsPage() {
+  const [run, setRun] = useState(false);
   const { feed, search, refresh } = useFeed();
   const [cat, setCat] = useState<Category | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
@@ -156,6 +158,8 @@ export default function LeadsPage() {
     a.click();
   };
 
+  const toSend = shown.filter((l) => canWhatsApp(l) && !l.reached_at).length;
+
   if (!feed) return <Skeleton />;
 
   return (
@@ -173,6 +177,9 @@ export default function LeadsPage() {
               Mark all seen ({unseen})
             </button>
           )}
+          <button className="btn primary" onClick={() => setRun(true)} disabled={!toSend} title="Goes through every lead not yet contacted, one after another">
+            Send WhatsApp ({toSend})
+          </button>
           <button className="btn" onClick={download} disabled={!shown.length}>
             <IDownload />
             CSV
@@ -180,6 +187,8 @@ export default function LeadsPage() {
         </div>
       </div>
 
+
+      {run && <SendRun leads={shown} onClose={() => setRun(false)} />}
 
       <div className="tabs" role="tablist">
         {(["all", ...CATS] as const).map((c) => (

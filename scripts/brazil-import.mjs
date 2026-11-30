@@ -117,7 +117,7 @@ async function readPgfn(quarter) {
       n++;
       // CPF_CNPJ;TIPO_PESSOA;TIPO_DEVEDOR;NOME_DEVEDOR;UF_DEVEDOR;UNIDADE_RESPONSAVEL;NUMERO_INSCRICAO;TIPO_SITUACAO_INSCRICAO;
       // SITUACAO_INSCRICAO;RECEITA_PRINCIPAL;DATA_INSCRICAO;INDICADOR_AJUIZADO;VALOR_CONSOLIDADO  (FGTS has the same first columns)
-      const [doc, pessoa, tipo, nome, uf, , insc, tipoSit, sit, receita, data, ajuizado, valor] = c;
+      const [doc, pessoa, tipo, nome, uf, unidade, insc, tipoSit, sit, receita, data, ajuizado, valor] = c;
       if (!/em cobran/i.test(tipoSit)) continue; // only debts actively being collected (not suspended / guaranteed / in instalments)
       if (tipo === "CORRESPONSAVEL") {
         if (/f[ií]sica/i.test(pessoa) && nome) {
@@ -142,7 +142,7 @@ async function readPgfn(quarter) {
       if (iso && (!d.last || iso > d.last)) d.last = iso;
       d.kinds.add(kind === "Nao_Previdenciario" ? "tax" : kind === "Previdenciario" ? "social security" : "FGTS");
       if (v >= 1000) {
-        d.ins.push({ n: insc, r: receita, d: iso, s: sit, a: /sim/i.test(ajuizado), v: Math.round(v * 100) / 100, k: kind });
+        d.ins.push({ n: insc, r: receita, d: iso, s: sit, a: /sim/i.test(ajuizado), v: Math.round(v * 100) / 100, k: kind, u: (unidade || "").trim() });
         if (d.ins.length > 12) {
           d.ins.sort((a, b) => b.v - a.v);
           d.ins.length = 8;

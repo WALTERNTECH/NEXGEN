@@ -76,7 +76,7 @@ export async function saveRows(rows: Row[], minIndividual: number): Promise<numb
          is_individual, founder_full_name, founder_first_name, founder_last_name, founder_title, founder_source, figures_source, details_checked_at, source_seen_at)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'researching',$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26, now(), now())
        on conflict (external_case_id) do update set debt_amount = excluded.debt_amount, debt_amount_text = excluded.debt_amount_text,
-         tax_debt = coalesce(excluded.tax_debt, leads.tax_debt), source_seen_at = now(), updated_at = now()
+         tax_debt = coalesce(excluded.tax_debt, leads.tax_debt), raw = coalesce(leads.raw, '{}'::jsonb) || coalesce(excluded.raw, '{}'::jsonb), source_seen_at = now(), updated_at = now()
        returning (xmax = 0) as inserted`,
       [
         r.key,
@@ -211,6 +211,27 @@ async function latestSbaUrl(): Promise<string | null> {
 
 const CHUNK = 12 * 1024 * 1024;
 
+/** Everything the SBA 7(a) file states about the loan and the lender, as published. */
+export function sbaLoanFacts(v: (name: string) => string) {
+  const t = (k: string) => v(k).trim() || null;
+  return {
+    bank_address: [v("BankStreet"), v("BankCity"), v("BankState"), v("BankZip")].map((x) => x.trim()).filter(Boolean).join(", ") || null,
+    bank_fdic: t("BankFDICNumber"),
+    bank_ncua: t("BankNCUANumber"),
+    guaranteed: t("SBAGuaranteedApproval"),
+    rate: t("InitialInterestRate"),
+    rate_kind: t("FixedOrVariableInterestInd") ?? t("FixedorVariableInterestInd"),
+    term_months: t("TermInMonths"),
+    first_disbursed: t("FirstDisbursementDate"),
+    program: t("subpgmdesc") ?? t("SubprogramDescription"),
+    district_office: t("SBADistrictOffice"),
+    collateral: t("CollateralInd"),
+    chargeoff_date: t("ChargeOffDate"),
+    chargeoff_amount: t("GrossChargeOffAmount"),
+    as_of: t("AsOfDate"),
+  };
+}
+
 /** One ~12 MB slice per call. Starts over when SBA publishes a new quarterly file. */
 export async function importSba(budgetMs = 30_000): Promise<string> {
   const s = await getSettings();
@@ -272,7 +293,14 @@ export async function importSba(budgetMs = 30_000): Promise<string> {
         stage: "Loan charged off — unpaid",
         caseName: `SBA 7(a) loan from ${bank} charged off ${date}`,
         url: SBA_PAGE,
-        raw: { bank, naics: v("NaicsDescription").trim(), businessType: v("BusinessType"), approved: v("GrossApproval"), approvalDate: v("ApprovalDate") },
+        raw: {
+          bank,
+          naics: v("NaicsDescription").trim(),
+          businessType: v("BusinessType"),
+          approved: v("GrossApproval"),
+          approvalDate: v("ApprovalDate"),
+          ...sbaLoanFacts(v),
+        },
       });
     }
     job.added += await saveRows(rows, s.individual_min_amount);

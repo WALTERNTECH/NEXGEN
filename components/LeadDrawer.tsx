@@ -7,7 +7,7 @@ import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { ContactedBox } from "./LeadList";
 import { waLink, waMessage } from "./util";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
-import { canWhatsApp, phoneLabel, websiteOf, placeOf } from "./util";
+import { canWhatsApp, placeOf } from "./util";
 import { money } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
@@ -148,7 +148,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             <div className="small" style={{ marginTop: 2 }}>{placeOf(l)}</div>
             <div className="small" style={{ marginTop: 2 }}>
               {l.distress_type} · filed {fmtDate(l.filing_date, true)}
-              {days !== null ? ` · ${days} day${days === 1 ? "" : "s"} in distress` : ""}
+              {days !== null ? ` · ${days} day${days === 1 ? "" : "s"} ago` : ""}
             </div>
           </div>
           <button
@@ -215,149 +215,15 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
 
           <Story l={l as StoryLead} timeline={d.timeline ?? []} />
 
-          <div className="card" style={{ padding: 14 }} id="sec-details">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <div className="section-t" style={{ margin: 0 }}>
-                Full case details
-              </div>
+          <div className="row" style={{ justifyContent: "flex-end" }}>
+            {l.status !== "unsubscribed" && (
               <button
-                className="btn sm"
-                disabled={busy === "details"}
-                onClick={() => act("details", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "details" } }), "Case re-read from the court record")}
+                className="btn sm danger"
+                onClick={() => act("unsub", () => api(`/api/leads/${id}`, { method: "PATCH", json: { status: "unsubscribed" } }), "Marked do-not-contact")}
               >
-                {busy === "details" ? "Reading…" : "Refresh from court record"}
+                Do not contact
               </button>
-            </div>
-
-            <div className="figs">
-              <div className="fig">
-                <span>Exact total debt</span>
-                <b>{money(l.debt_amount, l.currency) ?? (l.liabilities_range ? `${l.liabilities_range} (range)` : "Not public yet")}</b>
-              </div>
-              <div className="fig">
-                <span>Exact tax debt (IRS / state)</span>
-                <b>{money(l.tax_debt, l.currency) ?? "—"}</b>
-              </div>
-              <div className="fig">
-                <span>Secured debt</span>
-                <b>{usd(l.secured_debt) ?? "—"}</b>
-              </div>
-              <div className="fig">
-                <span>Unsecured debt</span>
-                <b>{usd(l.unsecured_debt) ?? "—"}</b>
-                {usd(l.priority_debt) && <small className="small">incl. priority {usd(l.priority_debt)}</small>}
-              </div>
-            </div>
-            <p className="small" style={{ margin: "8px 0 12px" }}>
-              {l.figures_source
-                ? `Source: ${l.figures_source}.`
-                : l.details_checked_at
-                  ? `Checked ${fmtTime(l.details_checked_at)} — the schedules or complaint aren't in the public record yet${l.category === "court" ? " (debtors usually file schedules within 14 days; re-checked daily)" : ""}.`
-                  : "Reading the court record…"}
-            </p>
-
-            <div className="facts">
-              <div style={{ gridColumn: "1 / -1" }}>
-                <span>Company legal name{l.dba ? " & DBA" : ""}</span>
-                <b>
-                  {l.company_name}
-                  {l.dba ? ` (d/b/a ${l.dba})` : ""}
-                </b>
-              </div>
-              <div>
-                <span>Owner / officer</span>
-                <b>
-                  {l.founder_full_name ?? "Not named"}
-                  {l.founder_title ? `, ${l.founder_title}` : ""}
-                </b>
-              </div>
-              <div>
-                <span>Case number</span>
-                <b>{l.case_number ?? "—"}</b>
-              </div>
-              <div style={{ gridColumn: "1 / -1" }}>
-                <span>Court</span>
-                <b>{l.court_name ?? "—"}</b>
-              </div>
-              <div>
-                <span>Judge</span>
-                <b>{l.judge ?? "—"}</b>
-              </div>
-              <div>
-                <span>Trustee</span>
-                <b>{l.trustee ?? "—"}</b>
-              </div>
-              <div>
-                <span>Filing date</span>
-                <b>{fmtDate(l.filing_date, true)}</b>
-              </div>
-              <div>
-                <span>Days in distress</span>
-                <b>{days ?? "—"}</b>
-              </div>
-              <div>
-                <span>Insolvency stage</span>
-                <b>{l.insolvency_stage ?? "—"}</b>
-              </div>
-              <div>
-                <span>Creditors</span>
-                <b>{l.creditor_summary ?? "—"}</b>
-              </div>
-              <div style={{ gridColumn: "1 / -1" }}>
-                <span>Caption</span>
-                <b>{l.case_name}</b>
-              </div>
-              {l.case_summary && (
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <span>Case summary</span>
-                  <b style={{ fontWeight: 400 }}>{l.case_summary}</b>
-                </div>
-              )}
-              <div>
-                <span>Verified email</span>
-                <b style={{ overflowWrap: "anywhere" }}>{l.direct_email ?? "—"}</b>
-              </div>
-              <div>
-                <span>Direct mobile</span>
-                <b>{l.direct_mobile ? prettyPhone(l.direct_mobile) : "—"}</b>
-              </div>
-            </div>
-
-            {l.case_notes && l.case_notes.length > 0 && (
-              <details style={{ marginTop: 12 }}>
-                <summary className="small" style={{ cursor: "pointer" }}>
-                  Case notes — {l.case_notes.length} docket entr{l.case_notes.length === 1 ? "y" : "ies"}
-                </summary>
-                <div className="notes">
-                  {l.case_notes.map((n, i) => (
-                    <div key={i} className="note">
-                      <span className="small">
-                        {n.date ? fmtDate(n.date) : ""}
-                        {n.no ? ` · #${n.no}` : ""}
-                      </span>
-                      <span>{n.text}</span>
-                    </div>
-                  ))}
-                </div>
-              </details>
             )}
-
-            <div className="row" style={{ marginTop: 12 }}>
-              {l.cl_url && (
-                <a className="btn sm" href={l.cl_url} target="_blank" rel="noreferrer">
-                  <IExternal />
-                  {l.source === "cdtfa" ? "Open CDTFA list" : l.source === "sba" ? "Open SBA loan data" : l.source?.startsWith("tax_") ? "Open state tax list" : "Open docket"}
-                </a>
-              )}
-              {l.status !== "unsubscribed" && (
-                <button
-                  className="btn sm danger"
-                  onClick={() => act("unsub", () => api(`/api/leads/${id}`, { method: "PATCH", json: { status: "unsubscribed" } }), "Marked do-not-contact")}
-                >
-                  Do not contact
-                </button>
-              )}
-            </div>
           </div>
         </div>
       </aside>

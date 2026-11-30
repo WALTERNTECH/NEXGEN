@@ -15,7 +15,22 @@ type Raw = Record<string, unknown> & {
   rfb_month?: string;
   in_court?: boolean;
   inscriptions_total?: number;
-  inscriptions?: { n: string; r: string; d: string | null; s: string; a: boolean; v: number; k: string; corresponsaveis?: string[] }[];
+  inscriptions?: { n: string; r: string; d: string | null; s: string; a: boolean; v: number; k: string; u?: string; corresponsaveis?: string[] }[];
+  ref?: string | null;
+  bank?: string;
+  bank_address?: string | null;
+  guaranteed?: string | null;
+  approved?: string | null;
+  approvalDate?: string | null;
+  rate?: string | null;
+  rate_kind?: string | null;
+  term_months?: string | null;
+  first_disbursed?: string | null;
+  program?: string | null;
+  district_office?: string | null;
+  cause?: string;
+  suitNature?: string;
+  attorney?: string[];
   corresponsaveis?: string[];
   partners?: { name: string; qual: string; since: string | null }[];
   phones?: string[];
@@ -54,6 +69,111 @@ function howMatched(l: StoryLead, g: Gov) {
   if (/NPI/i.test(g.source))
     return `The company's CMS NPI registration has the same organisation name in the same state; ${g.name} is the authorized official who filed it, with this phone.`;
   return `The ${g.source} lists a licence for the same business name in the same state, naming ${g.name} beside this number.`;
+}
+
+const noParens = (s?: string | null) => (s ?? "").replace(/\s*\(.*\)\s*$/, "").trim();
+const usdText = (v?: string | number | null) => (v != null && v !== "" && Number.isFinite(Number(v)) ? money(Number(v), "USD") : null);
+
+/** Dated lines on the docket that set something the company must do or attend — quoted as the court wrote them. */
+function docketDeadlines(l: StoryLead) {
+  const notes = (l as { case_notes?: { date?: string | null; no?: string | number | null; text: string }[] | null }).case_notes ?? [];
+  return notes.filter((n) => /\b(due|deadline|answer|respond|response|hearing|set for|scheduled|show cause|default|judgment)\b/i.test(n.text)).slice(-6);
+}
+
+/**
+ * Who the debt is owed to, where it is held or paid, and any deadline — only what the record itself states. Where the
+ * record doesn't say, it says so instead of guessing.
+ */
+function DebtFacts({ l, r }: { l: StoryLead; r: Raw }) {
+  const src = l.source ?? "";
+  const notStated = <span className="muted">Not stated on the record</span>;
+  if (src === "pgfn") {
+    const fgts = r.inscriptions?.some((x) => x.k === "FGTS");
+    const offices = [...new Set((r.inscriptions ?? []).map((x) => x.u).filter(Boolean))];
+    return (
+      <>
+        <Row k="Owed to">
+          União Federal — the Brazilian federal government (Dívida Ativa da União), collected by the PGFN{fgts ? "; FGTS inscriptions are owed to the workers' FGTS fund" : ""}
+        </Row>
+        <Row k="Where it is paid">
+          PGFN — through its official Regularize portal (
+          <a href="https://www.regularize.pgfn.gov.br/" target="_blank" rel="noreferrer">
+            regularize.pgfn.gov.br
+          </a>
+          ), searching CNPJ {r.cnpj_fmt ?? ""}
+        </Row>
+        {offices.length > 0 && <Row k="PGFN office responsible">{offices.join("; ")}</Row>}
+        <Row k="Deadline">
+          {r.in_court
+            ? "No date in the PGFN data. Inscriptions marked “in court” already have a federal enforcement suit (execução fiscal) filed."
+            : "No date in the PGFN data."}
+        </Row>
+        {r.ref && <Row k="Reference">{r.ref}</Row>}
+      </>
+    );
+  }
+  if (src === "sba") {
+    return (
+      <>
+        <Row k="Owed to">{r.bank ? `${r.bank} — the lender that made the SBA 7(a) loan` : noParens(l.creditor_summary) || "—"}</Row>
+        {r.bank_address && <Row k="Lender's address (SBA file)">{r.bank_address}</Row>}
+        <Row k="Where it is paid">{notStated}</Row>
+        <Row k="The loan">
+          {[
+            usdText(r.approved) && `${usdText(r.approved)} approved${r.approvalDate ? ` ${fmtDate(r.approvalDate, true)}` : ""}`,
+            usdText(r.guaranteed) && `${usdText(r.guaranteed)} guaranteed by the SBA`,
+            r.rate && `${r.rate}%${r.rate_kind ? ` ${r.rate_kind === "F" ? "fixed" : r.rate_kind === "V" ? "variable" : r.rate_kind}` : ""}`,
+            r.term_months && `${r.term_months}-month term`,
+            r.program,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "—"}
+        </Row>
+        {r.district_office && <Row k="SBA district office">{r.district_office}</Row>}
+        <Row k="Deadline">None in the SBA file — it records the loan as charged off (written off as unpaid).</Row>
+      </>
+    );
+  }
+  if (src === "courtlistener") {
+    const dl = docketDeadlines(l);
+    const tax = l.category === "tax";
+    return (
+      <>
+        <Row k={tax ? "Owed to (plaintiff)" : "Owed to (who is suing)"}>{tax ? "United States — Internal Revenue Service" : noParens(l.creditor_summary) || "—"}</Row>
+        {r.attorney && r.attorney.length > 0 && <Row k="Plaintiff's lawyers">{r.attorney.join("; ")}</Row>}
+        <Row k="Court">{l.court_name ?? "—"}</Row>
+        {l.case_number && <Row k="Case number">{l.case_number}</Row>}
+        {r.suitNature && <Row k="Nature of suit">{r.suitNature}</Row>}
+        {r.cause && <Row k="Cause">{r.cause}</Row>}
+        <Row k="Where it is paid">{notStated} — set by a judgment or a settlement in this case</Row>
+        <Row k="Deadlines on the docket">
+          {dl.length ? (
+            <ul className="timeline" style={{ margin: 0 }}>
+              {dl.map((n, i) => (
+                <li key={i}>
+                  <span className="small">{n.date ? fmtDate(n.date, true) : ""}</span> {n.text}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            "None on the docket yet"
+          )}
+        </Row>
+      </>
+    );
+  }
+  // State and federal tax lists, liens and warrants: the agency that published the record is who is owed.
+  const agency = noParens(l.creditor_summary || l.court_name) || "—";
+  const recorded = src === "apify_fl_ftl" ? "Federal tax lien recorded in Florida" : src.startsWith("apify_ny") ? "Tax warrant docketed in New York" : null;
+  return (
+    <>
+      <Row k="Owed to">{agency}</Row>
+      <Row k="Where it is paid">{agency} — the agency that published this record</Row>
+      {recorded && <Row k="Record">{recorded}</Row>}
+      {r.ref && <Row k="Reference on the record">{r.ref}</Row>}
+      <Row k="Deadline">None on the published record</Row>
+    </>
+  );
 }
 
 export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] }) {
@@ -111,8 +231,8 @@ export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] 
         <Row k="Amount owed">{money(l.debt_amount, cur) ?? money(l.tax_debt, cur) ?? "—"}</Row>
         <Row k="Source">{l.figures_source ?? "—"}</Row>
         <Row k="What it is">{l.distress_type ?? "—"}</Row>
-        {l.creditor_summary && <Row k="Creditor">{l.creditor_summary}</Row>}
-        <Row k={br ? "First inscribed" : "Filed"}>{fmtDate(l.filing_date, true)}</Row>
+        <DebtFacts l={l} r={r} />
+        <Row k={br ? "First inscribed" : l.source === "sba" ? "Charged off" : "Filed"}>{fmtDate(l.filing_date, true)}</Row>
         {br && <Row k="In court">{r.in_court ? "Yes — at least one debt is already being collected in court" : "Not yet"}</Row>}
         {br && r.inscriptions && r.inscriptions.length > 0 && (
           <div className="story-table">
@@ -135,6 +255,8 @@ export function Story({ l, timeline }: { l: StoryLead; timeline: TimelineItem[] 
                       {x.n}
                       {x.a && <span className="pill red" style={{ marginLeft: 6 }}>in court</span>}
                       {x.corresponsaveis && x.corresponsaveis.length > 0 && <div className="small">Co-liable: {x.corresponsaveis.join(", ")}</div>}
+                      {x.u && <div className="small">Office: {x.u}</div>}
+                      {x.s && <div className="small">Status: {x.s}</div>}
                     </td>
                     <td className="small">{x.r}</td>
                     <td className="small">{fmtDate(x.d, true)}</td>

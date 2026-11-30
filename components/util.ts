@@ -141,7 +141,7 @@ export const CAT_NAME: Record<Category, string> = {
 };
 export const CAT_COLOR: Record<Category, string> = { court: "var(--court)", tax: "var(--tax)", debt: "var(--debt)" };
 export const CAT_HEX: Record<Category, string> = { court: "#2a78d6", tax: "#eb6834", debt: "#1baf7a" };
-export const CATS: Category[] = ["court", "tax", "debt"];
+export const CATS: Category[] = ["tax", "debt"];
 
 export function daysSince(d: string | null) {
   if (!d) return null;
