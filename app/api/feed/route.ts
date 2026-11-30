@@ -30,7 +30,7 @@ export async function GET() {
   const COMPLETE = `category in ('tax', 'debt') and direct_mobile is not null and ${GOV_OWNER} and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
   const IN_COURT = `(coalesce(source, '') = 'courtlistener' or coalesce((raw->>'in_court')::boolean, false))`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([
-    q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by is_historical_backfill asc, created_at desc limit 1500`),
+    q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by filing_date desc nulls last, created_at desc limit 3000`),
     one(`select count(*) as total,
            count(*) filter (where created_at > now() - interval '7 days' and not is_historical_backfill) as total_7d,
            count(*) filter (where is_historical_backfill) as backfill,
