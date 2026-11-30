@@ -31,6 +31,7 @@ export const GOV_PHONE_SOURCES = [
   "Missouri alcohol licence register",
   "New York State DOL contractor registry",
   "NYC Department of Buildings licence register",
+  "Receita Federal CNPJ register (Brazil)",
 ] as const;
 
 /** A title that states the person owns the business. */

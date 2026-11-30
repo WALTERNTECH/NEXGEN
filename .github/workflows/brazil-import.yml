@@ -1,0 +1,32 @@
+name: Brazil import (PGFN debts + Receita Federal CNPJ phones)
+
+# Monthly: the Receita Federal publishes the CNPJ register each month; PGFN publishes debts each quarter.
+on:
+  schedule:
+    - cron: "0 6 20 * *"
+  workflow_dispatch:
+    inputs:
+      min_brl:
+        description: "Minimum federal debt per company (BRL)"
+        default: "200000"
+      max_leads:
+        description: "Maximum leads to keep"
+        default: "20000"
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Import
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIN_BRL: ${{ inputs.min_brl || '200000' }}
+          MAX_LEADS: ${{ inputs.max_leads || '20000' }}
+          WORK_DIR: ${{ runner.temp }}/brazil
+        run: node --max-old-space-size=6144 scripts/brazil-import.mjs

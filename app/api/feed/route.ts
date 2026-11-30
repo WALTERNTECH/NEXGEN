@@ -26,7 +26,8 @@ export async function GET() {
   // The owner's number from a government filing that states they own the company (lib/phones.ts).
   const GOV_OWNER = `(phone_source in (${GOV_PHONE_SOURCES.map((s) => `'${s}'`).join(",")}) and phone_owner_match in ('CONFIRMED','OFFICIAL'))`;
   void PROVEN_PHONE;
-  const COMPLETE = `(direct_email is not null or ${GOV_OWNER}) and (direct_mobile is null or ${GOV_OWNER}) and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
+  // Only leads with a number from an official government record qualify. (Email is no longer used.)
+  const COMPLETE = `direct_mobile is not null and ${GOV_OWNER} and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([
     q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by is_historical_backfill asc, created_at desc limit 1500`),
     one(`select count(*) as total,

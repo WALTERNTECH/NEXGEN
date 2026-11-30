@@ -3,9 +3,10 @@
 import { Skeleton } from "@/components/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
-import { ChecksCard, EmailActions } from "./Checks";
+import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { canWhatsApp, phoneLabel, websiteOf, placeOf } from "./util";
+import { money } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 interface EmailRow {
@@ -31,6 +32,7 @@ interface ReplyRow {
 }
 interface Detail {
   lead: Lead;
+  timeline?: TimelineItem[];
   emails: EmailRow[];
   replies: ReplyRow[];
   preview: Record<"initial" | "followup", { subject: string; body: string; saved: boolean }>;
@@ -172,10 +174,6 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
 
         <div className="drawer-b">
           <div className="bigacts">
-            <a className={`bigact ${l.direct_email ? "" : "off"}`} onClick={() => document.getElementById("sec-email")?.scrollIntoView({ behavior: "smooth" })} style={{ cursor: "pointer" }}>
-              <IMail />
-              Email
-            </a>
             <a className={`bigact ${l.direct_mobile ? "" : "off"}`} href={l.direct_mobile ? telHref(l.direct_mobile) : undefined}>
               <IPhone />
               Call
@@ -195,266 +193,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             </a>
           </div>
 
-          <div className="card" style={{ padding: 14 }}>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <div className="section-t" style={{ margin: 0 }}>
-                Owner / decision maker
-              </div>
-              <button className="btn sm" onClick={() => setEdit((v) => !v)}>
-                {edit ? "Cancel" : "Edit"}
-              </button>
-            </div>
-            {!edit ? (
-              <div className="facts">
-                <div>
-                  <span>Name</span>
-                  <b>{l.founder_full_name ?? "Not in the filing"}</b>
-                </div>
-                <div>
-                  <span>Title</span>
-                  <b>{l.founder_title ?? "—"}</b>
-                </div>
-                <div>
-                  <span>Website</span>
-                  <b style={{ wordBreak: "break-all" }}>
-                    {websiteOf(l) ? (
-                      <a href={websiteOf(l)!.href} target="_blank" rel="noreferrer">
-                        {websiteOf(l)!.domain}
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </b>
-                </div>
-                <div>
-                  <span>Email</span>
-                  <b style={{ wordBreak: "break-all" }}>{l.direct_email ? <a href={`mailto:${l.direct_email}`}>{l.direct_email}</a> : "—"}</b>
-                </div>
-                <div>
-                  <span>Mobile (tap for WhatsApp)</span>
-                  <b>
-                    {l.direct_mobile ? (
-                      <a href={`https://wa.me/${waNumber(l.direct_mobile)}`} target="_blank" rel="noreferrer" style={{ color: "#128c4b" }}>
-                        {prettyPhone(l.direct_mobile)}
-                        {phoneLabel(l) && (
-                          <span className={`pill ${phoneLabel(l)!.tone}`} style={{ marginLeft: 6 }}>
-                            {phoneLabel(l)!.text}
-                          </span>
-                        )}
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </b>
-                </div>
-                {l.founder_source && (
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <span>Name found in</span>
-                    <b>{l.founder_source}</b>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="form-grid">
-                {(
-                  [
-                    ["founder_full_name", "Full name"],
-                    ["founder_title", "Title"],
-                    ["direct_email", "Email"],
-                    ["direct_mobile", "Mobile"],
-                    ["company_domain", "Company website (helps the search)"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <div className="field" key={k} style={k === "company_domain" ? { gridColumn: "1 / -1" } : undefined}>
-                    <label htmlFor={k}>{label}</label>
-                    <input id={k} className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
-                  </div>
-                ))}
-                <div className="row" style={{ gridColumn: "1 / -1" }}>
-                  <button
-                    className="btn primary"
-                    disabled={busy === "save"}
-                    onClick={() =>
-                      act("save", async () => {
-                        const r = await api(`/api/leads/${id}`, { method: "PATCH", json: form });
-                        setEdit(false);
-                        return r;
-                      }, "Saved")
-                    }
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-            )}
-            {!edit && !l.direct_mobile && (
-              <div className="row" style={{ marginTop: 12 }}>
-                <button className="btn" disabled={busy === "gov"} onClick={() => act("gov", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "gov" } }), "Government registers checked")}>
-                  <IUserSearch />
-                  {busy === "gov" ? "Checking government registers…" : "Check government registers"}
-                </button>
-                <span className="small">{l.phone_note ?? "Looks for the owner's number in US DOT (FMCSA) and CMS NPI filings."}</span>
-              </div>
-            )}
-            {false && !edit && canFind && (
-              <div className="row" style={{ marginTop: 12 }}>
-                <button className="btn" disabled={busy === "enrich"} onClick={() => act("enrich", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "enrich" } }), "Looking up contact details…")}>
-                  <IUserSearch />
-                  Enrich now
-                </button>
-                <span className="small">{l.is_historical_backfill ? "Backfill leads are never enriched automatically — this uses BetterContact credits for this one lead." : "Searches BetterContact for this person's email and mobile."}</span>
-              </div>
-            )}
-            {false && !edit && !l.founder_full_name && !l.direct_email && (
-              <div style={{ marginTop: 12 }}>
-                <div className="row">
-                  <button
-                    className="btn"
-                    disabled={busy === "owner" || l.status === "enriching"}
-                    onClick={() => act("owner", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "owner" } }), "Owner search done")}
-                  >
-                    <IUserSearch />
-                    {busy === "owner" ? "Searching registries & website…" : l.status === "enriching" ? "Searching…" : "Find owner"}
-                  </button>
-                  <span className="small">Checks state business registries and the company website, then BetterContact.</span>
-                </div>
-                <p className="small" style={{ margin: "8px 0 0" }}>
-                  {l.owner_lookup_note ? `Last search: ${l.owner_lookup_note}.` : "The filing doesn't name an owner yet."} You can also add a name with Edit, then use Enrich now.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <ChecksCard
-            checks={l.checks}
-            confirmed={Boolean(l.contact_confirmed_at)}
-            busy={busy === "checks"}
-            onConfirm={(on) =>
-              act("checks", () => api(`/api/leads/${id}`, { method: "POST", json: { action: on ? "confirm_contact" : "unconfirm_contact" } }), on ? "Confirmed by you" : "Confirmation removed")
-            }
-            onRecheck={() => act("checks", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "recheck" } }), "Checked again")}
-          />
-
-          <div className="card" style={{ padding: 14 }} id="sec-email">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <div className="section-t" style={{ margin: 0 }}>
-                {CAT_LABEL[l.category]} email — preview &amp; send
-              </div>
-              <div className="tabs">
-                <button className={pkind === "initial" ? "on" : ""} onClick={() => setPkind("initial")}>
-                  New-lead
-                </button>
-                <button className={pkind === "followup" ? "on" : ""} onClick={() => setPkind("followup")}>
-                  Follow-up
-                </button>
-              </div>
-            </div>
-            <div className="preview">
-              <div className="small">To: {l.direct_email ?? "no verified email yet"}</div>
-              <div className="subj">{d.preview[pkind].subject}</div>
-              <pre>{d.preview[pkind].body}</pre>
-              <div className="foot">
-                {d.physical_address && (
-                  <>
-                    {d.physical_address}
-                    <br />
-                  </>
-                )}
-                Don&apos;t want these emails? <u>Unsubscribe</u>
-              </div>
-            </div>
-            {!d.preview[pkind].saved && (
-              <p className="small" style={{ margin: "8px 0 0" }}>
-                This is the starting draft for {CAT_LABEL[l.category]}. Edit and save it in the {CAT_LABEL[l.category]} tab on Leads, or on Outreach.
-              </p>
-            )}
-            <div className="row" style={{ marginTop: 10 }}>
-              {pkind === "initial" ? (
-                <button
-                  className="btn primary"
-                  disabled={!l.direct_email || l.auto_email_sent || Boolean(l.queued) || l.status === "unsubscribed" || busy === "initial" || (l.source !== "test" && l.checks?.ok === false)}
-                  onClick={() => act("initial", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "send", kind: "initial" } }), "New-lead email queued")}
-                >
-                  <IMail />
-                  {l.auto_email_sent ? "Already sent — never twice" : l.queued ? "Queued" : l.source !== "test" && l.checks?.ok === false ? "Held — checks not passed" : "Send this email"}
-                </button>
-              ) : (
-                <button
-                  className="btn primary"
-                  disabled={!l.auto_email_sent || Boolean(l.queued) || l.status === "unsubscribed" || busy === "followup" || (l.source !== "test" && l.checks?.ok === false)}
-                  onClick={() => act("followup", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "send", kind: "followup" } }), "Follow-up queued")}
-                >
-                  <IReply />
-                  {!l.auto_email_sent ? "Send the new-lead email first" : l.queued ? "Queued" : "Send follow-up"}
-                </button>
-              )}
-              {!l.direct_email && <span className="small">Enrich the lead or add an email to send.</span>}
-            </div>
-          </div>
-
-          <div>
-            <div className="section-t">Conversation</div>
-            {thread.length === 0 ? (
-              <p className="small" style={{ margin: 0 }}>
-                Nothing sent yet.
-              </p>
-            ) : (
-              <div className="thread">
-                {thread.map((x) =>
-                  "e" in x && x.e ? (
-                    <div className="msg" key={x.e.id}>
-                      <div className="meta">
-                        <span>
-                          {KIND[x.e.kind]} · <b>{x.e.status}</b>
-                          {x.e.origin ? ` · ${x.e.origin}` : ""}
-                        </span>
-                        <span>{fmtTime(x.e.sent_at ?? x.e.created_at)}</span>
-                      </div>
-                      {x.e.subject && <div style={{ fontWeight: 600, marginBottom: 4 }}>{x.e.subject}</div>}
-                      {x.e.body ? <pre>{x.e.body}</pre> : <span className="small">Written from the template when it goes out.</span>}
-                      {x.e.error && <div className="notice err" style={{ marginTop: 8 }}>{x.e.error}</div>}
-                      <div className="row" style={{ marginTop: 8 }}>
-                        <EmailActions e={x.e} onDone={load} toast={toast} />
-                      </div>
-                    </div>
-                  ) : "r" in x && x.r ? (
-                    <div className="msg in" key={x.r.id}>
-                      <div className="meta">
-                        <span>
-                          Reply from <b>{x.r.from_name || x.r.from_email}</b>
-                        </span>
-                        <span>{fmtTime(x.r.received_at)}</span>
-                      </div>
-                      {x.r.subject && <div style={{ fontWeight: 600, marginBottom: 4 }}>{x.r.subject}</div>}
-                      <pre>{x.r.body || "(empty message)"}</pre>
-                    </div>
-                  ) : null,
-                )}
-              </div>
-            )}
-            {l.direct_email && (l.auto_email_sent || d.replies.length > 0) && l.status !== "unsubscribed" && (
-              <div className="field" style={{ marginTop: 12 }}>
-                <label htmlFor="reply">Write a reply</label>
-                <textarea id="reply" className="textarea" style={{ minHeight: 110 }} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Hi ${l.founder_first_name ?? ""},`} />
-                <div className="row">
-                  <button
-                    className="btn primary"
-                    disabled={!reply.trim() || busy === "reply"}
-                    onClick={() =>
-                      act("reply", async () => {
-                        const r = await api(`/api/leads/${id}`, { method: "POST", json: { action: "reply", message: reply } });
-                        setReply("");
-                        return r;
-                      }, "Reply sent")
-                    }
-                  >
-                    <IReply />
-                    Send reply
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <Story l={l as StoryLead} timeline={d.timeline ?? []} />
 
           <div className="card" style={{ padding: 14 }} id="sec-details">
             <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
@@ -473,11 +212,11 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             <div className="figs">
               <div className="fig">
                 <span>Exact total debt</span>
-                <b>{usd(l.debt_amount) ?? (l.liabilities_range ? `${l.liabilities_range} (range)` : "Not public yet")}</b>
+                <b>{money(l.debt_amount, l.currency) ?? (l.liabilities_range ? `${l.liabilities_range} (range)` : "Not public yet")}</b>
               </div>
               <div className="fig">
                 <span>Exact tax debt (IRS / state)</span>
-                <b>{usd(l.tax_debt) ?? "—"}</b>
+                <b>{money(l.tax_debt, l.currency) ?? "—"}</b>
               </div>
               <div className="fig">
                 <span>Secured debt</span>

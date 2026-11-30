@@ -27,7 +27,7 @@ export default function Overview() {
   if (!feed) return error ? <div className="notice">{error}</div> : <Skeleton />;
   const s = feed.stats;
   const h = feed.health;
-  const setupMissing = [!h.courtlistener && "CourtListener key", !h.mailbox && "mailbox"].filter(Boolean);
+  const setupMissing = [!h.courtlistener && "CourtListener key"].filter(Boolean);
   const perDay = feed.perDay.map((d) => ({ day: d.day, v: d.court + d.tax + d.debt }));
 
   return (

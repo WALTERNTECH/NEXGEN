@@ -146,7 +146,7 @@ export default function LeadsPage() {
   const shown = cat === "all" ? inFilter : inFilter.filter((l) => l.category === cat);
   const catCount = (c: Category | "all") => (c === "all" ? inFilter.length : inFilter.filter((l) => l.category === c).length);
   const unseen = all.filter(isNew).length;
-  const sum = (key: "debt_amount" | "tax_debt") => shown.reduce((s, l) => s + (Number(l[key]) || 0), 0);
+  const sum = (key: "debt_amount" | "tax_debt") => shown.filter((l) => (l.currency ?? "USD") === "USD").reduce((s, l) => s + (Number(l[key]) || 0), 0);
 
   const download = () => {
     const blob = new Blob([csv(shown)], { type: "text/csv" });

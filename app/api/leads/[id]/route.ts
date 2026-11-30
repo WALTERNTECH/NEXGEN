@@ -34,7 +34,13 @@ async function detail(id: string) {
     q(`select id, kind, recipient_email, subject, body, status, origin, error, created_at, sent_at from email_log where lead_id = $1 order by created_at`, [id]),
     q(`select id, from_email, from_name, subject, body, received_at, is_read from replies where lead_id = $1 order by received_at`, [id]),
   ])).map((rows) => openRows(rows));
-  return { lead, emails, replies, preview, physical_address: s.physical_address };
+  const timeline = (
+    await q<{ at: string; ok: boolean; text: string }>(
+      `select created_at as at, ok, summary as text from runs where detail->>'lead_id' = $1 order by created_at desc limit 40`,
+      [id],
+    )
+  ).map((r) => ({ ...r, at: new Date(r.at).toISOString() }));
+  return { lead, emails, replies, preview, physical_address: s.physical_address, timeline };
 }
 
 export async function GET(_: Request, { params }: Ctx) {

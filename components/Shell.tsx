@@ -12,8 +12,6 @@ import { InstallButton } from "./Install";
 const NAV = [
   { href: "/", label: "Overview", icon: IOverview },
   { href: "/leads", label: "Leads", icon: ILeads, count: "unseen" as const },
-  { href: "/inbox", label: "Inbox", icon: IInbox, count: "unread_replies" as const },
-  { href: "/outreach", label: "Outreach", icon: IOutreach },
   { href: "/logs", label: "Activity", icon: ILogs },
   { href: "/settings", label: "Settings", icon: ISettings },
 ];
@@ -66,12 +64,6 @@ function Frame({ children }: { children: React.ReactNode }) {
             <div>
               <span className={`dot ${h?.courtlistener ? "ok" : "off"}`} /> CourtListener
             </div>
-            <div>
-              <span className={`dot ${h?.mailbox ? "ok" : "off"}`} /> Mailbox
-            </div>
-            <div>
-              <span className={`dot ${autoCount ? "ok" : "wait"}`} /> Auto-send {autoCount ? `on (${autoCount}/3)` : "off"}
-            </div>
           </div>
         </div>
       </aside>
@@ -103,10 +95,6 @@ function Frame({ children }: { children: React.ReactNode }) {
           <button className="iconbtn only-m" onClick={() => setSearchOpen(true)} aria-label="Search">
             <ISearch />
           </button>
-          <Link href="/inbox" className="iconbtn" aria-label="Replies">
-            <IBell />
-            {(feed?.stats.unread_replies ?? 0) > 0 && <span className="badge">{feed!.stats.unread_replies}</span>}
-          </Link>
           <InstallButton compact />
           <button className="btn primary" onClick={sync} disabled={syncing}>
             <IRefresh className={syncing ? "spin" : ""} />

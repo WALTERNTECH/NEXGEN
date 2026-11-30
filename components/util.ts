@@ -51,6 +51,9 @@ export interface Lead {
   biz_state?: string | null;
   biz_address?: string | null;
   country?: string | null;
+  currency?: string | null;
+  gov_phone_checked_at?: string | null;
+  source_seen_at?: string | null;
   owner_lookup_at?: string | null;
   case_summary?: string | null;
   case_notes?: { date: string | null; no: string | null; text: string }[] | null;
@@ -91,7 +94,7 @@ export function websiteOf(l: Pick<Lead, "company_domain" | "direct_email">) {
   return { domain: d, href: `https://${d}` };
 }
 
-const COUNTRY: Record<string, string> = { US: "United States" };
+const COUNTRY: Record<string, string> = { US: "United States", BR: "Brazil" };
 /** "Orlando, FL · United States" */
 export function placeOf(l: Pick<Lead, "biz_city" | "biz_state" | "country">) {
   const c = String(l.country ?? "US").toUpperCase();
@@ -186,6 +189,8 @@ export function telHref(phone: string) {
 
 export function prettyPhone(phone: string) {
   const d = phone.replace(/\D/g, "");
+  // Brazil: +55 (DDD) 9XXXX-XXXX / XXXX-XXXX
+  if (phone.startsWith("+55") && (d.length === 12 || d.length === 13)) return `+55 (${d.slice(2, 4)}) ${d.slice(4, d.length - 4)}-${d.slice(-4)}`;
   if (d.length === 11 && d.startsWith("1")) return `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}`;
   if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
   return phone;
@@ -193,6 +198,15 @@ export function prettyPhone(phone: string) {
 
 export function isNew(l: Lead) {
   return !l.seen_at && !l.is_historical_backfill;
+}
+
+/** An amount in the lead's own currency: "$1,234" or "R$ 1.234,56". */
+export function money(v: number | string | null | undefined, currency?: string | null) {
+  const n = typeof v === "string" ? Number(v) : v;
+  if (n === null || n === undefined || !Number.isFinite(n) || n <= 0) return null;
+  const c = (currency ?? "USD").toUpperCase();
+  if (c === "USD") return usd(n);
+  return new Intl.NumberFormat(c === "BRL" ? "pt-BR" : "en-US", { style: "currency", currency: c, maximumFractionDigits: n % 1 ? 2 : 0 }).format(n);
 }
 
 export function usd(v: number | string | null | undefined) {

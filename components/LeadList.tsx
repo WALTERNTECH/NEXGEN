@@ -5,7 +5,7 @@ import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, websiteOf, placeOf } from "./util";
+import { canWhatsApp, phoneTag, websiteOf, placeOf, money } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, contactState, daysSince, fmtDate, isNew, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
 
 /** Update C: Send / Preview email, Call direct, WhatsApp, Open full case details. */
@@ -24,14 +24,6 @@ export function ContactButtons({ l }: { l: Lead }) {
   };
   return (
     <div className="acts" onClick={stop}>
-      <button
-        className={`act ${l.direct_email ? "" : "off"}`}
-        onClick={() => openLead(l.id, "email")}
-        title={l.auto_email_sent ? "Preview / send follow-up" : "Preview / send email"}
-        aria-label="Preview and send email"
-      >
-        <IMail />
-      </button>
       <a className={`act ${l.direct_mobile ? "" : "off"}`} href={l.direct_mobile ? telHref(l.direct_mobile) : undefined} title="Call" aria-label="Call">
         <IPhone />
       </a>
@@ -56,8 +48,8 @@ export function ContactButtons({ l }: { l: Lead }) {
 }
 
 function Money({ l }: { l: Lead }) {
-  const total = usd(l.debt_amount);
-  const tax = usd(l.tax_debt);
+  const total = money(l.debt_amount, l.currency);
+  const tax = money(l.tax_debt, l.currency);
   return (
     <>
       {total ? <b className="num">{total}</b> : l.liabilities_range ? <span className="num">{l.liabilities_range}</span> : <span className="muted">Not public yet</span>}
@@ -297,7 +289,6 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                   </td>
                   <td className="contact-cell">
                     <Website l={l} />
-                    <Email l={l} />
                     <Phone l={l} />
                     {!l.direct_email && !l.direct_mobile && <span className="muted">—</span>}
                   </td>
@@ -340,8 +331,8 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                       <i style={{ background: CAT_COLOR[l.category] }} />
                       {CAT_LABEL[l.category]}
                     </span>
-                    {usd(l.debt_amount) ? `${usd(l.debt_amount)} · ` : ""}
-                    {usd(l.tax_debt) ? `Tax ${usd(l.tax_debt)} · ` : ""}
+                    {money(l.debt_amount, l.currency) ? `${money(l.debt_amount, l.currency)} · ` : ""}
+                    {money(l.tax_debt, l.currency) && money(l.tax_debt, l.currency) !== money(l.debt_amount, l.currency) ? `Tax ${money(l.tax_debt, l.currency)} · ` : ""}
                     {fmtDate(l.filing_date)}
                     {days !== null ? ` · ${days}d` : ""}
                   </div>
@@ -358,7 +349,6 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                   {l.founder_title ? <span className="muted"> · {l.founder_title}</span> : null}
                 </div>
               )}
-              <Email l={l} />
               <Phone l={l} />
               <ContactButtons l={l} />
             </div>
@@ -369,28 +359,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
       {selectable && selected.length > 0 && (
         <div className="bulk">
           <b style={{ marginRight: 4 }}>{selected.length} selected</b>
-          <div className="seg" role="radiogroup" aria-label="Which email">
-            <button className={kind === "initial" ? "on" : ""} onClick={() => setKind("initial")} role="radio" aria-checked={kind === "initial"}>
-              New-lead email
-            </button>
-            <button className={kind === "followup" ? "on" : ""} onClick={() => setKind("followup")} role="radio" aria-checked={kind === "followup"}>
-              Follow-up email
-            </button>
-          </div>
-          <button className="btn primary" disabled={!kind || busy || eligible === 0} onClick={openReview}>
-            {kind ? `Review & send to ${eligible}` : "Pick an email type"}
-          </button>
-          {kind && eligible < selected.length && (
-            <span style={{ fontSize: 12, color: "#cbd2e1" }}>
-              {selected.length - eligible} skipped ({kind === "initial" ? "already contacted or no email" : "not contacted yet or no email"})
-            </span>
-          )}
           <span style={{ flex: 1 }} />
-          {enrichable > 0 && (
-            <button className="btn ghost" onClick={enrichNow} disabled={busy}>
-              Enrich now ({enrichable})
-            </button>
-          )}
           <button className="btn ghost" onClick={markSeen}>
             Mark seen
           </button>

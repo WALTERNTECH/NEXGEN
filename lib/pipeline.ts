@@ -1259,37 +1259,9 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("state tax lists", () => importStateTaxes());
   await step("apify liens", () => runApifyFeeds());
   await step("bank defaults", () => importSba(Math.max(5_000, 25_000 - (Date.now() - t0))));
-  await step("checks", () => verifyPending(8_000));
   await step("pacer", () => buyFigures(6_000));
   await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
-  await step("autoQueue", () => autoQueue());
-  await step("send", () => processQueue());
-  // Inbox or spam: test emails to your seed inboxes, then which folder they landed in.
-  await step("placement", async () => {
-    if (Date.now() - t0 > 80_000) return "next minute (this run is long)";
-    if (!(await lease("placement", 55))) return "busy";
-    try {
-      const a = await sendPlacementTests();
-      const b = await Promise.race([checkPlacement(18_000), new Promise<string>((res) => setTimeout(() => res("seed inbox slow"), 22_000))]);
-      return `${a}; ${b}`;
-    } finally {
-      await release("placement");
-    }
-  });
-  // Replies last, with a hard limit: a slow or unresponsive mail server must never hold up sending.
-  await step("inbox", async () => {
-    if (!(await lease("inbox", 50))) return "busy";
-    try {
-      const r = await Promise.race([
-        checkInbox(),
-        new Promise<"timeout">((res) => setTimeout(() => res("timeout"), 25_000)),
-      ]);
-      if (r === "timeout") return "mail server slow — will retry next minute";
-      return r ? `${r.matched} replies` : "no mailbox";
-    } finally {
-      await release("inbox");
-    }
-  });
+  // Email is no longer part of NEXGEN: no auto-queue, sending, inbox-placement tests or inbox reading.
   return out;
 }
