@@ -1253,13 +1253,11 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
     }
   };
   await setSetting("last_tick_at", new Date().toISOString());
-  await step("ingest", () => ingest(opts.forceIngest));
-  await step("details", () => refreshDetails(Math.max(5_000, 30_000 - (Date.now() - t0))));
+  // Lawsuits (CourtListener) were removed: cases still waiting for judgment are not collected, read or bought.
   await step("tax arrears", () => importCdtfa());
   await step("state tax lists", () => importStateTaxes());
   await step("apify liens", () => runApifyFeeds());
   await step("bank defaults", () => importSba(Math.max(5_000, 25_000 - (Date.now() - t0))));
-  await step("pacer", () => buyFigures(6_000));
   await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
   // Email is no longer part of NEXGEN: no auto-queue, sending, inbox-placement tests or inbox reading.

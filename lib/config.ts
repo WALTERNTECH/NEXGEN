@@ -9,7 +9,7 @@ export const CATEGORY_LABEL: Record<Category, string> = { tax: "Tax Debt", court
 export const CATEGORY_NAME: Record<Category, string> = {
   court: "Courts",
   tax: "Tax Debt",
-  debt: "Commercial Debt Lawsuits",
+  debt: "Commercial Debt",
 };
 
 export interface CategoryConf {

@@ -137,7 +137,7 @@ export const CAT_LABEL: Record<Category, string> = { court: "Courts", tax: "Tax 
 export const CAT_NAME: Record<Category, string> = {
   court: "Courts",
   tax: "Tax Debt",
-  debt: "Commercial Debt Lawsuits",
+  debt: "Commercial Debt",
 };
 export const CAT_COLOR: Record<Category, string> = { court: "var(--court)", tax: "var(--tax)", debt: "var(--debt)" };
 export const CAT_HEX: Record<Category, string> = { court: "#2a78d6", tax: "#eb6834", debt: "#1baf7a" };
