@@ -1,0 +1,7 @@
+.brazil
+.local
+.git
+node_modules
+.next
+.env*
+*.log
