@@ -56,6 +56,8 @@ export interface Lead {
   /** The debt has been taken to court to be collected (a lawsuit, or Brazil's execução fiscal). */
   in_court?: boolean | null;
   wa_optin_at?: string | null;
+  wa_present?: boolean | null;
+  wa_checked_at?: string | null;
   wa_sent_at?: string | null;
   wa_replied_at?: string | null;
   wa_status?: string | null;
@@ -110,6 +112,11 @@ export function placeOf(l: Pick<Lead, "biz_city" | "biz_state" | "country">) {
 }
 
 /** Only a mobile can be on WhatsApp. Unknown line type: allowed, but labelled as unchecked. */
+/** WhatsApp Web on this number, with no message: it opens the chat, or says the number isn't on WhatsApp. */
+export function waCheckLink(phone: string) {
+  return `https://web.whatsapp.com/send?phone=${phone.replace(/\D/g, "")}`;
+}
+
 export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) {
   return Boolean(l.direct_mobile) && !["landline", "voip", "tollfree", "invalid"].includes(String(l.phone_line_type ?? "").toLowerCase());
 }

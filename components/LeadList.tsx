@@ -117,18 +117,25 @@ function Phone({ l }: { l: Lead }) {
       <IPhone />
       <a
         className="cl-v num"
-        href={wa ? `https://wa.me/${waNumber(l.direct_mobile)}` : telHref(l.direct_mobile)}
-        target={wa ? "_blank" : undefined}
-        rel="noreferrer"
+        href={telHref(l.direct_mobile)}
         onClick={(e) => e.stopPropagation()}
-        title={wa ? "Open in WhatsApp" : "Call"}
-        style={{ color: wa ? "#128c4b" : undefined }}
+        title={wa ? "Call (mobile)" : "Call"}
       >
         {prettyPhone(l.direct_mobile)}
       </a>
       {tag && (
         <span className={`pill ${tag.tone}`} title={tag.title}>
           {tag.text}
+        </span>
+      )}
+      {l.wa_present === true && (
+        <span className="pill green" title={`You found this number on WhatsApp${l.wa_checked_at ? ` (${new Date(l.wa_checked_at).toLocaleDateString()})` : ""}`}>
+          <IWhatsApp /> On WhatsApp
+        </span>
+      )}
+      {l.wa_present === false && (
+        <span className="pill gray" title="You checked: this number isn't on WhatsApp">
+          Not on WhatsApp
         </span>
       )}
     </div>

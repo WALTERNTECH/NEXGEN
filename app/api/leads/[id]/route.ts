@@ -130,6 +130,17 @@ export async function POST(req: Request, { params }: Ctx) {
     return json({ ok: true, ...(await detail(id)) });
   }
   if (b.action === "wa_send") return bad("WhatsApp sending was removed from NEXGEN");
+  if (b.action === "wa_present") {
+    const v = (b as { value?: boolean | null }).value;
+    const val = v === true ? "true" : v === false ? "false" : "null";
+    const l = await one<{ company_name: string }>(
+      `update leads set wa_present = ${val}, wa_checked_at = ${val === "null" ? "null" : "now()"}, updated_at = now() where id = $1 returning company_name`,
+      [id],
+    );
+    if (!l) return bad("not found", 404);
+    await logRun("system", true, `${l.company_name}: ${v === true ? "number is on WhatsApp" : v === false ? "number is not on WhatsApp" : "WhatsApp check cleared"} (checked by you)`, { lead_id: id });
+    return json({ ok: true, ...(await detail(id)) });
+  }
   if (b.action === "reached") {
     const on = Boolean((b as { on?: boolean }).on);
     const l = await one<{ company_name: string }>(`update leads set reached_at = ${on ? "now()" : "null"}, updated_at = now() where id = $1 returning company_name`, [id]);

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { ContactedBox } from "./LeadList";
+import { waCheckLink } from "./util";
 import { waLink, waMessage } from "./util";
 import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
@@ -192,6 +193,29 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
               </div>
               <ContactedBox key={String(l.reached_at)} l={l} onDone={load} />
             </div>
+            {l.direct_mobile && (
+              <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
+                <a className="btn sm" href={waCheckLink(l.direct_mobile)} target="_blank" rel="noreferrer" title="Opens WhatsApp Web on this number, with no message">
+                  <IWhatsApp /> Check on WhatsApp
+                </a>
+                <span className="small">On WhatsApp?</span>
+                <button
+                  className={`btn sm ${l.wa_present === true ? "primary" : ""}`}
+                  disabled={busy === "wa_present"}
+                  onClick={() => act("wa_present", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "wa_present", value: l.wa_present === true ? null : true } }), l.wa_present === true ? "Check cleared" : "Marked: on WhatsApp")}
+                >
+                  Yes
+                </button>
+                <button
+                  className={`btn sm ${l.wa_present === false ? "primary" : ""}`}
+                  disabled={busy === "wa_present"}
+                  onClick={() => act("wa_present", () => api(`/api/leads/${id}`, { method: "POST", json: { action: "wa_present", value: l.wa_present === false ? null : false } }), l.wa_present === false ? "Check cleared" : "Marked: not on WhatsApp")}
+                >
+                  No
+                </button>
+                {l.wa_checked_at && <span className="small">checked {fmtTime(l.wa_checked_at)}</span>}
+              </div>
+            )}
           </div>
 
           <Story l={l as StoryLead} timeline={d.timeline ?? []} />

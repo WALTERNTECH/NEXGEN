@@ -35,6 +35,8 @@ export const FILTER_SQL: Record<string, string> = {
   agreed: `wa_optin_at is not null`,
   wa_sent: `wa_sent_at is not null`,
   owner: `phone_owner_match = 'CONFIRMED'`,
+  on_whatsapp: `wa_present is true`,
+  wa_unchecked: `wa_present is null and coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   whatsapp: `coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   us: `coalesce(country, 'US') = 'US'`,
   br: `country = 'BR'`,

@@ -293,6 +293,9 @@ alter table leads add column if not exists reached_at timestamptz;
 alter table leads add column if not exists wa_optin_at timestamptz;
 alter table leads add column if not exists wa_sent_at timestamptz;
 alter table leads add column if not exists wa_replied_at timestamptz;
+-- Whether you found the number on WhatsApp when you checked it yourself (true / false), and when.
+alter table leads add column if not exists wa_present boolean;
+alter table leads add column if not exists wa_checked_at timestamptz;
 create table if not exists wa_messages (
   id bigserial primary key,
   lead_id uuid references leads(id) on delete cascade,
