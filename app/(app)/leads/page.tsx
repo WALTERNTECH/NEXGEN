@@ -117,7 +117,15 @@ interface ListResult {
   owed: Record<string, number>;
   counts: Record<string, number>;
   kinds: Record<string, number>;
+  roles: Record<string, number>;
 }
+type Role = "all" | "owner" | "ceo" | "officer" | "other";
+const ROLES: { id: Exclude<Role, "all">; label: string; hint: string }[] = [
+  { id: "owner", label: "Owner", hint: "The record states this person owns the company (owner, sócio, titular, partner, managing member)" },
+  { id: "ceo", label: "CEO / President", hint: "Filed as CEO, President or Presidente" },
+  { id: "officer", label: "Company officer / Director", hint: "Filed as company officer, director, diretor, administrador, manager or authorized official" },
+  { id: "other", label: "Other", hint: "Licensees, and companies whose record names no person" },
+];
 const PAGE = 100;
 
 export default function LeadsPage() {
@@ -126,6 +134,7 @@ export default function LeadsPage() {
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
   const [kind, setKind] = useState<TaxKind | "all">("all");
+  const [role, setRole] = useState<Role>("all");
   const [data, setData] = useState<ListResult | null>(null);
   const [shownCount, setShownCount] = useState(PAGE);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -141,14 +150,14 @@ export default function LeadsPage() {
   const term = search.trim();
   const query = useCallback(
     (limit: number, extra = "") =>
-      `/api/leads/list?group=${cat}&kind=${kind}&filter=${filter}&q=${encodeURIComponent(term)}&limit=${limit}${extra}`,
-    [cat, kind, filter, term],
+      `/api/leads/list?group=${cat}&kind=${kind}&role=${role}&filter=${filter}&q=${encodeURIComponent(term)}&limit=${limit}${extra}`,
+    [cat, kind, role, filter, term],
   );
 
   // New filters: start again from the first page.
   useEffect(() => {
     setShownCount(PAGE);
-  }, [cat, kind, filter, term]);
+  }, [cat, kind, role, filter, term]);
 
   // Load (and reload whenever the dashboard refreshes, e.g. after ticking Contacted) the pages shown so far.
   const tickStamp = feed?.lastTick ?? null;
@@ -254,6 +263,18 @@ export default function LeadsPage() {
           ))}
         </div>
       )}
+
+      <div className="chips" style={{ marginBottom: 10 }}>
+        <span className="small" style={{ marginRight: 4 }}>Position on the record:</span>
+        <button className={`chip ${role === "all" ? "on" : ""}`} onClick={() => setRole("all")}>
+          Everyone
+        </button>
+        {ROLES.map((r) => (
+          <button key={r.id} className={`chip ${role === r.id ? "on" : ""}`} onClick={() => setRole(r.id)} title={r.hint}>
+            {r.label} <span className="n">{(data.roles?.[r.id] ?? 0).toLocaleString()}</span>
+          </button>
+        ))}
+      </div>
 
       <div className="toolbar">
         <div className="chips">

@@ -40,5 +40,16 @@ export const FILTER_SQL: Record<string, string> = {
   br: `country = 'BR'`,
 };
 
+// Postgres word boundaries are \m (start) and \M (end).
+const CEO_RE = String.raw`(\mceo\M|chief executive|\mpres(ident|idente)?\M)`;
+const OFFICER_RE = String.raw`(officer|diretor|director|administrador|administrator|manager|gerente|secretary|treasurer|\mcfo\M|\mcoo\M|official|principal)`;
+/** The filed position of the person on the record, in four groups (owner first: the record states they own it). */
+export const ROLE_SQL: Record<string, string> = {
+  owner: `phone_owner_match = 'CONFIRMED'`,
+  ceo: `phone_owner_match <> 'CONFIRMED' and coalesce(founder_title, '') ~* '${CEO_RE}'`,
+  officer: `phone_owner_match <> 'CONFIRMED' and coalesce(founder_title, '') !~* '${CEO_RE}' and coalesce(founder_title, '') ~* '${OFFICER_RE}'`,
+  other: `phone_owner_match <> 'CONFIRMED' and coalesce(founder_title, '') !~* '${CEO_RE}' and coalesce(founder_title, '') !~* '${OFFICER_RE}'`,
+};
+
 /** Newest record first; lists that publish no date per company go after dated records. */
 export const LEAD_ORDER = `(case when source in ('tax_fl','tax_de','tax_sd','tax_wy') then null else filing_date end) desc nulls last, filing_date desc nulls last, created_at desc, id`;
