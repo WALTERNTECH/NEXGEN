@@ -47,6 +47,8 @@ export interface Feed {
   leads: Lead[];
   stats: {
     wa_optin?: number;
+    mobiles?: number;
+    owner_stated?: number;
     contacted?: number;
     wa_replied?: number;
     wa_sent?: number;

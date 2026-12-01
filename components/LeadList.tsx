@@ -85,16 +85,6 @@ export function ContactButtons({ l }: { l: Lead }) {
       <a className={`act ${l.direct_mobile ? "" : "off"}`} href={l.direct_mobile ? telHref(l.direct_mobile) : undefined} title="Call" aria-label="Call">
         <IPhone />
       </a>
-      <a
-        className={`act wa ${canWhatsApp(l) ? "" : "off"}`}
-        href={canWhatsApp(l) ? waLink(l, feed?.wa?.template, feed?.wa?.my_name) : undefined}
-        target="_blank"
-        rel="noreferrer"
-        title="WhatsApp — opens the chat with this lead's message typed in"
-        aria-label="WhatsApp"
-      >
-        <IWhatsApp />
-      </a>
       <button className="act" onClick={() => openLead(l.id, "details")} title="Full case details" aria-label="Full case details">
         <IDetails />
       </button>

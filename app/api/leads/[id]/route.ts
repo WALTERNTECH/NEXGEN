@@ -129,12 +129,7 @@ export async function POST(req: Request, { params }: Ctx) {
     await logRun("system", true, on ? `${l.company_name}: agreed to WhatsApp messages (ticked after the call)` : `${l.company_name}: WhatsApp agreement removed`, { lead_id: id });
     return json({ ok: true, ...(await detail(id)) });
   }
-  if (b.action === "wa_send") {
-    const { sendToLead } = await import("@/lib/whatsapp");
-    const r = await sendToLead(id, "button");
-    if (!r.ok) return bad(r.message);
-    return json({ ok: true, ...(await detail(id)) });
-  }
+  if (b.action === "wa_send") return bad("WhatsApp sending was removed from NEXGEN");
   if (b.action === "reached") {
     const on = Boolean((b as { on?: boolean }).on);
     const l = await one<{ company_name: string }>(`update leads set reached_at = ${on ? "now()" : "null"}, updated_at = now() where id = $1 returning company_name`, [id]);

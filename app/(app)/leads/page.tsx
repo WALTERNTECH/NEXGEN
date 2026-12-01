@@ -18,10 +18,8 @@ const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
   { id: "new", label: "New", test: isNew },
   { id: "not_contacted", label: "Not contacted", test: (l) => !l.reached_at },
   { id: "contacted", label: "Contacted", test: (l) => Boolean(l.reached_at) },
-  { id: "agreed", label: "Agreed to WhatsApp", test: (l) => Boolean(l.wa_optin_at) },
-  { id: "wa_sent", label: "WhatsApp sent", test: (l) => Boolean(l.wa_sent_at) },
   { id: "owner", label: "Owner stated", test: (l) => l.phone_owner_match === "CONFIRMED" },
-  { id: "whatsapp", label: "WhatsApp-able", test: (l) => canWhatsApp(l) },
+  { id: "whatsapp", label: "Mobile", test: (l) => canWhatsApp(l) },
   { id: "us", label: "United States", test: (l) => (l.country ?? "US") === "US" },
   { id: "br", label: "Brazil", test: (l) => l.country === "BR" },
 ];
@@ -212,9 +210,6 @@ export default function LeadsPage() {
               Mark all seen ({counts.unseen.toLocaleString()})
             </button>
           )}
-          <button className="btn primary" onClick={startRun} disabled={!data.to_send} title="Goes through every lead here not yet contacted, one after another">
-            Send WhatsApp ({data.to_send.toLocaleString()})
-          </button>
           <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">
             <IDownload />
             CSV
@@ -222,7 +217,6 @@ export default function LeadsPage() {
         </div>
       </div>
 
-      {run && <SendRun ids={run} onClose={() => setRun(null)} />}
 
       <div className="tabs" role="tablist">
         {(["all", ...GROUPS] as const).map((c) => (

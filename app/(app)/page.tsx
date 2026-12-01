@@ -40,9 +40,7 @@ export default function Overview() {
           </p>
         </div>
         <div className="row" style={{ gap: 6 }}>
-          <Link href="/whatsapp" className="pill green" style={{ height: 28, padding: "0 10px" }}>
-            WhatsApp settings
-          </Link>
+
         </div>
       </div>
 
@@ -62,9 +60,9 @@ export default function Overview() {
 
       <div className="kpis">
         <Kpi label="Leads with a government number" value={s.total.toLocaleString()} delta={s.total_7d ? `+${s.total_7d} this week` : null} foot={`${s.unseen} not opened yet · ${Number(s.contacted ?? 0)} contacted`} />
-        <Kpi label="Agreed to WhatsApp" value={Number(s.wa_optin ?? 0).toLocaleString()} foot="Ticked after your call" />
-        <Kpi label="WhatsApp sent" value={Number(s.wa_sent ?? 0).toLocaleString()} foot={`${Number(s.wa_sent_24h ?? 0)} in 24 h · ${Number(s.wa_delivered ?? 0)} delivered · ${Number(s.wa_read ?? 0)} read${Number(s.wa_failed ?? 0) ? ` · ${s.wa_failed} failed` : ""}`} />
-        <Kpi label="WhatsApp replies" value={Number(s.wa_replied ?? 0).toLocaleString()} />
+        <Kpi label="Contacted" value={Number(s.contacted ?? 0).toLocaleString()} foot={`${(s.total - Number(s.contacted ?? 0)).toLocaleString()} still to call`} />
+        <Kpi label="Mobile numbers" value={Number(s.mobiles ?? 0).toLocaleString()} foot="The rest are landlines" />
+        <Kpi label="Owner stated on the record" value={Number(s.owner_stated ?? 0).toLocaleString()} foot="The filing names them as owner" />
       </div>
 
       <div className="grid-3">

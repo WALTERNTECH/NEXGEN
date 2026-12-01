@@ -1261,11 +1261,6 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("apify liens", () => runApifyFeeds());
   await step("bank defaults", () => importSba(Math.max(5_000, 25_000 - (Date.now() - t0))));
   await step("pacer", () => buyFigures(6_000));
-  await step("whatsapp", async () => {
-    const { autoSendWhatsApp, refreshTemplates } = await import("./whatsapp");
-    const t = await refreshTemplates().catch((e: Error) => `templates: ${e.message}`);
-    return `${await autoSendWhatsApp(12_000)}; ${t}`;
-  });
   await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
   // Email is no longer part of NEXGEN: no auto-queue, sending, inbox-placement tests or inbox reading.

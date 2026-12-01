@@ -42,6 +42,8 @@ export async function GET() {
            count(*) filter (where category = 'tax' and not ${IN_COURT}) as tax,
            count(*) filter (where category = 'debt' and not ${IN_COURT}) as debt,
            count(*) filter (where wa_optin_at is not null) as wa_optin,
+           count(*) filter (where coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')) as mobiles,
+           count(*) filter (where phone_owner_match = 'CONFIRMED') as owner_stated,
            count(*) filter (where reached_at is not null) as contacted,
            count(*) filter (where wa_replied_at is not null) as wa_replied
          from leads where ${COMPLETE}`),
