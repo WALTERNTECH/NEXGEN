@@ -1,7 +1,7 @@
 "use client";
 import { Skeleton } from "@/components/Skeleton";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "@/components/feed";
 import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
@@ -139,7 +139,6 @@ export default function LeadsPage() {
   const [kind, setKind] = useState<TaxKind | "all">("all");
   const [role, setRole] = useState<Role>("all");
   const [data, setData] = useState<ListResult | null>(null);
-  const [shownCount, setShownCount] = useState(PAGE);
   const [reload, setReload] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -158,30 +157,57 @@ export default function LeadsPage() {
     [cat, kind, role, filter, term],
   );
 
+  // How many rows are loaded, kept in a ref so a refresh can re-read them without re-running on every page added.
+  const loadedRef = useRef(0);
+  loadedRef.current = data?.leads.length ?? 0;
   // New filters: start again from the first page.
-  useEffect(() => {
-    setShownCount(PAGE);
-  }, [cat, kind, role, filter, term]);
+  const lastQuery = useRef("");
 
-  // Load (and reload whenever the dashboard refreshes, e.g. after ticking Contacted) the pages shown so far.
+  // Load the first page, and refresh what's loaded whenever the dashboard refreshes (e.g. after ticking Contacted).
+  // A refresh re-reads at most the first 500 rows and keeps any loaded beyond that.
   const tickStamp = feed?.lastTick ?? null;
   useEffect(() => {
     let live = true;
+    const fresh = lastQuery.current !== query(0);
+    lastQuery.current = query(0);
+    const n = fresh ? PAGE : Math.min(500, Math.max(PAGE, loadedRef.current));
     const t = setTimeout(() => {
-      api<ListResult>(query(shownCount))
-        .then((r) => live && setData(r))
+      api<ListResult>(query(n))
+        .then((r) => {
+          if (!live) return;
+          setData((prev) => {
+            if (fresh || !prev) return r;
+            const got = new Set(r.leads.map((x) => x.id));
+            return { ...r, leads: [...r.leads, ...prev.leads.slice(n).filter((x) => !got.has(x.id))] };
+          });
+        })
         .catch((e) => live && toast((e as Error).message, true));
     }, term ? 250 : 0);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [query, shownCount, tickStamp, term, toast, reload]);
+  }, [query, tickStamp, term, toast, reload]);
 
+  // Show more: fetch only the next 100 and add them below.
   const loadMore = async () => {
+    if (!data || loadingMore) return;
     setLoadingMore(true);
-    setShownCount((n) => n + PAGE);
-    setLoadingMore(false);
+    const at = data.leads.length;
+    const q0 = query(0);
+    try {
+      const r = await api<ListResult>(query(PAGE, `&offset=${at}`));
+      if (lastQuery.current !== q0) return;
+      setData((prev) => {
+        if (!prev) return r;
+        const have = new Set(prev.leads.map((x) => x.id));
+        return { ...r, leads: [...prev.leads, ...r.leads.filter((x) => !have.has(x.id))] };
+      });
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   const shown = data?.leads ?? [];
@@ -317,7 +343,7 @@ export default function LeadsPage() {
       {shown.length < total && (
         <div className="row" style={{ justifyContent: "center", margin: "14px 0" }}>
           <button className="btn" onClick={loadMore} disabled={loadingMore}>
-            Show more ({shown.length.toLocaleString()} of {total.toLocaleString()})
+            {loadingMore ? "Loading…" : `Show more (${shown.length.toLocaleString()} of ${total.toLocaleString()})`}
           </button>
         </div>
       )}
