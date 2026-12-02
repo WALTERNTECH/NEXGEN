@@ -196,12 +196,12 @@ export default function LeadsPage() {
     const at = data.leads.length;
     const q0 = query(0);
     try {
-      const r = await api<ListResult>(query(PAGE, `&offset=${at}`));
+      const r = await api<{ leads: Lead[] }>(query(PAGE, `&offset=${at}&rows=1`));
       if (lastQuery.current !== q0) return;
       setData((prev) => {
-        if (!prev) return r;
+        if (!prev) return prev;
         const have = new Set(prev.leads.map((x) => x.id));
-        return { ...r, leads: [...prev.leads, ...r.leads.filter((x) => !have.has(x.id))] };
+        return { ...prev, leads: [...prev.leads, ...r.leads.filter((x) => !have.has(x.id))] };
       });
     } catch (e) {
       toast((e as Error).message, true);

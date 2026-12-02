@@ -43,6 +43,12 @@ export async function GET(req: Request) {
     return json({ ids: rows.map((r) => r.id) });
   }
 
+  // rows=1 (Show more): just the next page — the counts are already on screen.
+  if (u.get("rows") === "1") {
+    const leads = await q(`select ${LEAD_COLS} from leads where ${shown} order by ${LEAD_ORDER} limit ${limit} offset ${offset}`, params);
+    return json({ leads, offset });
+  }
+
   const [leads, counts, kinds, sums, roles] = await Promise.all([
     q(`select ${LEAD_COLS} from leads where ${shown} order by ${LEAD_ORDER} limit ${limit} offset ${offset}`, params),
     one<Record<string, string>>(
