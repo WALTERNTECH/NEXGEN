@@ -3,6 +3,7 @@ import { getSettings } from "@/lib/config";
 import { LEAD_COLS } from "@/lib/leads";
 import { completeWhere, FILTER_SQL, GROUP_SQL, KIND_SQL, LEAD_ORDER, ROLE_SQL } from "@/lib/leadQuery";
 import { json } from "../../_util";
+import { lobMode, mailableSql } from "@/lib/letters";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
   const limit = Math.min(500, Math.max(1, Number(u.get("limit")) || 100));
   const offset = Math.max(0, Number(u.get("offset")) || 0);
   const ids = u.get("ids"); // for the send run: every matching lead's id
+  const mailable = mailableSql(await lobMode());
 
   const params: unknown[] = [];
   const conds = [base];
@@ -38,7 +40,7 @@ export async function GET(req: Request) {
 
   if (ids) {
     // ids=check: mobiles not yet checked on WhatsApp (for the check run); otherwise mobiles not yet contacted.
-    const which = ids === "check" ? FILTER_SQL.wa_unchecked : `reached_at is null and ${FILTER_SQL.whatsapp}`;
+    const which = ids === "check" ? FILTER_SQL.wa_unchecked : ids === "letter" ? mailable : `reached_at is null and ${FILTER_SQL.whatsapp}`;
     const rows = await q<{ id: string }>(`select id from leads where ${shown} and ${which} order by ${LEAD_ORDER} limit 5000`, params);
     return json({ ids: rows.map((r) => r.id) });
   }
@@ -64,10 +66,11 @@ export async function GET(req: Request) {
         .join(", ")} from leads where ${filtered} and ${GROUP_SQL.tax}`,
       params,
     ),
-    q<{ currency: string; owed: string; n: string; to_send: string; to_check: string }>(
+    q<{ currency: string; owed: string; n: string; to_send: string; to_check: string; to_letter: string }>(
       `select coalesce(currency, 'USD') as currency, sum(coalesce(nullif(debt_amount, 0), tax_debt, 0)) as owed, count(*) as n,
               count(*) filter (where reached_at is null and ${FILTER_SQL.whatsapp}) as to_send,
-              count(*) filter (where ${FILTER_SQL.wa_unchecked}) as to_check
+              count(*) filter (where ${FILTER_SQL.wa_unchecked}) as to_check,
+              count(*) filter (where ${mailable}) as to_letter
        from leads where ${shown} group by 1`,
       params,
     ),
@@ -85,6 +88,7 @@ export async function GET(req: Request) {
     offset,
     to_send: sums.reduce((s, r) => s + Number(r.to_send), 0),
     to_check: sums.reduce((s, r) => s + Number(r.to_check), 0),
+    to_letter: sums.reduce((s, r) => s + Number(r.to_letter), 0),
     owed: Object.fromEntries(sums.map((r) => [r.currency, Number(r.owed)])),
     counts: Object.fromEntries(Object.entries(counts ?? {}).map(([k, v]) => [k, Number(v)])),
     roles: Object.fromEntries(Object.entries(roles ?? {}).map(([k, v]) => [k, Number(v)])),

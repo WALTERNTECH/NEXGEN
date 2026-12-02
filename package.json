@@ -13,12 +13,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.5",
     "exceljs": "^4.4.0",
     "imapflow": "1.0.191",
     "mailparser": "3.7.4",
     "next": "16.4.5",
     "nodemailer": "7.0.6",
     "pg": "8.23.1",
+    "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",

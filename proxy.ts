@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 // Private-link access: no sign-up. The link carries ?key=…; the first visit stores it in a long-lived cookie.
-const PUBLIC = [/^\/api\/cron\//, /^\/api\/webhooks\//, /^\/api\/unsubscribe/, /^\/locked$/, /^\/sw\.js$/, /^\/icons\//, /^\/manifest\.webmanifest$/, /^\/favicon/];
+const PUBLIC = [/^\/api\/cron\//, /^\/api\/webhooks\//, /^\/api\/unsubscribe/, /^\/api\/qr\//, /^\/locked$/, /^\/sw\.js$/, /^\/icons\//, /^\/manifest\.webmanifest$/, /^\/favicon/];
 const COOKIE = "nx_key";
 
 function same(a: string, b: string) {

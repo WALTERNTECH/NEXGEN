@@ -58,6 +58,9 @@ export interface Lead {
   wa_optin_at?: string | null;
   wa_present?: boolean | null;
   wa_checked_at?: string | null;
+  letter_sent_at?: string | null;
+  mail_optout_at?: string | null;
+  letter?: { mode: "test" | "live"; status: string; lob_id: string | null; expected: string | null; at: string; error: string | null } | null;
   wa_sent_at?: string | null;
   wa_replied_at?: string | null;
   wa_status?: string | null;

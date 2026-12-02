@@ -7,6 +7,7 @@ import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
 import { CheckRun } from "@/components/CheckRun";
+import { LetterRun } from "@/components/LetterRun";
 import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group, TAX_KINDS, TAX_KIND_NAME, TAX_KIND_HINT, taxKindOf, type TaxKind } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
@@ -117,6 +118,7 @@ interface ListResult {
   total: number;
   to_send: number;
   to_check: number;
+  to_letter: number;
   owed: Record<string, number>;
   counts: Record<string, number>;
   kinds: Record<string, number>;
@@ -133,6 +135,7 @@ const PAGE = 100;
 
 export default function LeadsPage() {
   const [checkRun, setCheckRun] = useState<string[] | null>(null);
+  const [letterRun, setLetterRun] = useState<string[] | null>(null);
   const { feed, search, refresh, toast } = useFeed();
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
@@ -234,6 +237,16 @@ export default function LeadsPage() {
     }
   };
 
+  const startLetters = async () => {
+    try {
+      const r = await api<{ ids: string[] }>(query(1, "&ids=letter"));
+      if (!r.ids.length) return toast("Every lead here already has a letter");
+      setLetterRun(r.ids);
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
+
   if (!feed || !data) return <Skeleton />;
 
   return (
@@ -252,6 +265,9 @@ export default function LeadsPage() {
           <button className="btn primary" onClick={startCheck} disabled={!data.to_check} title="Go through the mobiles here not yet checked on WhatsApp, one at a time">
             Check on WhatsApp ({data.to_check.toLocaleString()})
           </button>
+          <button className="btn primary" onClick={startLetters} disabled={!data.to_letter} title="Mail a letter to the leads in this view that haven't had one (address from the government record)">
+            Send letters ({(data.to_letter ?? 0).toLocaleString()})
+          </button>
           <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">
             <IDownload />
             CSV
@@ -260,6 +276,15 @@ export default function LeadsPage() {
       </div>
 
 
+      {letterRun && (
+        <LetterRun
+          ids={letterRun}
+          onClose={() => {
+            setLetterRun(null);
+            setReload((r) => r + 1);
+          }}
+        />
+      )}
       {checkRun && (
         <CheckRun
           ids={checkRun}

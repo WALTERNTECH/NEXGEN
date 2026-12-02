@@ -313,6 +313,26 @@ create table if not exists wa_messages (
 );
 create unique index if not exists wa_messages_once on wa_messages (lead_id) where direction = 'out' and status <> 'failed';
 create index if not exists wa_messages_lead on wa_messages (lead_id, created_at desc);
+-- Letters by post (Lob): one per lead per mode (test letters are never mailed).
+alter table leads add column if not exists letter_sent_at timestamptz;
+alter table leads add column if not exists mail_optout_at timestamptz;
+create table if not exists letters (
+  id bigserial primary key,
+  lead_id uuid references leads(id) on delete cascade,
+  mode text not null,
+  lob_id text unique,
+  status text not null,
+  pdf_url text,
+  expected_delivery date,
+  error text,
+  origin text,
+  template text,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists letters_once on letters (lead_id, mode) where status <> 'failed';
+create index if not exists letters_recent on letters (created_at desc);
+create index if not exists letters_lead on letters (lead_id);
+alter table letters enable row level security;
 alter table wa_messages enable row level security;
 create index if not exists leads_phone_job_idx on leads (phone_job) where phone_job is not null;
 

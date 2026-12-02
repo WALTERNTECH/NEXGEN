@@ -5,13 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FeedProvider, useFeed } from "./feed";
 import { LeadDrawer } from "./LeadDrawer";
-import { IOverview, ILeads, ILogs, ISettings, ISearch, IRefresh } from "./icons";
+import { IOverview, ILeads, ILogs, IMail, ISettings, ISearch, IRefresh } from "./icons";
 import { ago } from "./util";
 import { InstallButton } from "./Install";
 
 const NAV = [
   { href: "/", label: "Overview", icon: IOverview },
   { href: "/leads", label: "Leads", icon: ILeads, count: "unseen" as const },
+  { href: "/letters", label: "Letters", icon: IMail },
   { href: "/logs", label: "Activity", icon: ILogs },
   { href: "/settings", label: "Settings", icon: ISettings },
 ];
