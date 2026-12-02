@@ -35,21 +35,43 @@ export type AddrLead = {
   company_name: string;
   dba: string | null;
   founder_full_name: string | null;
+  founder_title?: string | null;
   country: string | null;
   biz_address: string | null;
   biz_city: string | null;
   biz_state: string | null;
 };
 
-/** The address to print on the envelope, or why there isn't a complete one. */
+/**
+ * The owner's name to write to, or null. A registered agent / registered contact is a service the company pays to
+ * receive legal papers, not the owner, so the letter is never addressed to them by name.
+ */
+export function ownerName(l: Pick<AddrLead, "founder_full_name" | "founder_title">): string | null {
+  const n = String(l.founder_full_name ?? "").replace(/\s+/g, " ").trim();
+  if (!n || /registered/i.test(l.founder_title ?? "")) return null;
+  return titleCase(n).slice(0, 40);
+}
+
+/** The marking under the name on the envelope (it shows through the window): for the owner's eyes only. */
+export function envelopeMark(br: boolean, person: boolean) {
+  if (person) return br ? "Pessoal e Confidencial" : "Personal & Confidential";
+  return br ? "A/C Sócio - Pessoal e Confidencial" : "Attn: Owner - Personal & Confidential";
+}
+
+/**
+ * The address to print on the envelope, or why there isn't a complete one. Addressed to the owner by name when the
+ * record names them (Brazil's CNPJ register names the sócio for almost every company), marked Personal & Confidential;
+ * otherwise to the company, for the attention of the owner, marked the same way.
+ */
 export function postalAddress(l: AddrLead): PostalAddress | { error: string } {
   const raw = String(l.biz_address ?? "").replace(/\s+/g, " ").trim();
   if (!raw) return { error: "The record has no street address" };
   const br = String(l.country ?? "US").toUpperCase() === "BR";
-  const person = l.founder_full_name ? titleCase(l.founder_full_name).slice(0, 40) : null;
+  const person = ownerName(l);
   const company = (l.dba || l.company_name || "").slice(0, 40) || null;
   const name = person ?? company ?? "";
   if (!name) return { error: "No name for the envelope" };
+  const mark = envelopeMark(br, Boolean(person));
 
   if (br) {
     const cep = /CEP\s*(\d{5})-?(\d{3})\s*$/i.exec(raw);
@@ -62,7 +84,7 @@ export function postalAddress(l: AddrLead): PostalAddress | { error: string } {
     if (!street || street === raw) return { error: "Couldn't separate the street from the city" };
     const lines = twoLines(street);
     if (!lines) return { error: "Street address too long for an envelope" };
-    return { name, company: person ? company : null, line1: lines[0], line2: lines[1], city: l.biz_city, state: uf, zip: `${cep[1]}-${cep[2]}`, country: "BR" };
+    return { name, company: mark, line1: lines[0], line2: lines[1], city: l.biz_city, state: uf, zip: `${cep[1]}-${cep[2]}`, country: "BR" };
   }
 
   const zipM = /(\d{5})(?:-?(\d{4}))?\s*$/.exec(raw);
@@ -84,5 +106,5 @@ export function postalAddress(l: AddrLead): PostalAddress | { error: string } {
   const lines = twoLines(street);
   if (!lines) return { error: "Street address too long for an envelope" };
   const zip = zipM ? (zipM[2] ? `${zipM[1]}-${zipM[2]}` : zipM[1]) : "";
-  return { name, company: person ? company : null, line1: lines[0], line2: lines[1], city: titleCase(city), state, zip, country: "US" };
+  return { name, company: mark, line1: lines[0], line2: lines[1], city: titleCase(city), state, zip, country: "US" };
 }

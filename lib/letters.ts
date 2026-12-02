@@ -3,7 +3,7 @@ import { q, one } from "./db";
 import { appUrl, getSetting, getSettings, secret, setSetting } from "./config";
 import { completeWhere } from "./leadQuery";
 import { logRun } from "./runs";
-import { postalAddress, titleCase, type AddrLead, type PostalAddress } from "./address";
+import { ownerName, postalAddress, type AddrLead, type PostalAddress } from "./address";
 import { groupOfLead, keyOfLead, waValues, WA_KEYS, WA_KEY_LABEL, WA_LEAD_COLS, type WaGroup, type WaKey, type WaLead } from "./whatsapp";
 
 /*
@@ -140,10 +140,14 @@ const paras = (s: string) =>
 export function letterParts(l: LetterLead, key: WaKey, text: string | undefined) {
   const lang = key.endsWith("_pt") ? "pt" : "en";
   const values = waValues(l, key);
-  const person = l.founder_full_name ? titleCase(l.founder_full_name) : "";
+  const person = ownerName(l) ?? "";
   values[0] = person || (lang === "pt" ? "Responsável" : "Business Owner");
   const fill = (t: string) => t.replace(/\{\{(\d+)\}\}/g, (_, n) => values[Number(n) - 1] ?? "");
-  return { lang, greet: fill(LETTER_INTRO[key].greet), intro: fill(LETTER_INTRO[key].text), body: (text ?? "").trim() };
+  const pt = lang === "pt";
+  const confidential = person
+    ? pt ? `PESSOAL E CONFIDENCIAL — somente para ${person}` : `PERSONAL & CONFIDENTIAL — for ${person} only`
+    : pt ? "PESSOAL E CONFIDENCIAL — somente para o(a) sócio(a) responsável" : "PERSONAL & CONFIDENTIAL — for the owner only";
+  return { lang, confidential, greet: fill(LETTER_INTRO[key].greet), intro: fill(LETTER_INTRO[key].text), body: (text ?? "").trim() };
 }
 
 export function qrUrl() {
@@ -173,6 +177,7 @@ export function letterHtml(l: LetterLead, key: WaKey, text: string | undefined, 
 *{box-sizing:border-box}
 body{margin:0;font-family:Georgia,'Times New Roman',serif;font-size:11.5pt;line-height:1.45;color:#111}
 .page{padding:3.6in .85in .7in .85in}
+.conf{font:bold 9.5pt/1.3 Arial,sans-serif;letter-spacing:.04em;margin-bottom:10pt}
 .date{margin-bottom:14pt}
 p{margin:0 0 10pt}
 .reach{display:flex;gap:14pt;align-items:center;border:1px solid #bbb;border-radius:6pt;padding:9pt 11pt;margin:14pt 0}
@@ -180,6 +185,7 @@ p{margin:0 0 10pt}
 .sign{margin-top:16pt}
 .foot{margin-top:22pt;font-size:8pt;line-height:1.35;color:#444;border-top:1px solid #ccc;padding-top:6pt}
 </style></head><body><div class="page">
+<div class="conf">${esc(p.confidential)}</div>
 <div class="date">${esc(today)}</div>
 <p>${esc(p.greet)}</p>
 <p>${esc(p.intro)}</p>
