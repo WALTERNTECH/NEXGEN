@@ -4,7 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFeed } from "./feed";
 import { IWhatsApp, IX } from "./icons";
-import { api, money, phoneTag, placeOf, prettyPhone, waCheckLink, type Lead } from "./util";
+import { api, money, phoneTag, placeOf, prettyPhone, setWaOpenMode, waCheckLink, waOpenMode, WA_OPEN_LABEL, type Lead, type WaOpen } from "./util";
+
+const HOW: Record<WaOpen, string> = {
+  page: "Opens WhatsApp's own page for the number (it shows the number). Click “Continue to chat”: if they're on WhatsApp the chat opens; if not, WhatsApp says the phone number is invalid.",
+  app: "Opens the number straight in your WhatsApp app (WhatsApp Desktop must be installed and logged in): the chat opens, or WhatsApp says the number isn't on WhatsApp. Fastest.",
+  web: "Opens the number in WhatsApp Web. Log in to WhatsApp Web in this browser first and close any other WhatsApp Web tab — otherwise it shows nothing.",
+};
 
 /*
  * Check run: steps through mobiles not yet checked on WhatsApp, one at a time, at your pace. Each number opens in
@@ -19,6 +25,7 @@ export function CheckRun({ ids, onClose }: { ids: string[]; onClose: () => void 
   const [busy, setBusy] = useState(false);
   const [cache, setCache] = useState<Record<string, Lead | null>>({});
   const [tab, setTab] = useState<Window | null>(null);
+  const [mode, setMode] = useState<WaOpen>(() => waOpenMode());
 
   // Load the current lead and the next two.
   useEffect(() => {
@@ -40,7 +47,13 @@ export function CheckRun({ ids, onClose }: { ids: string[]; onClose: () => void 
 
   const open = useCallback(() => {
     if (!l?.direct_mobile) return;
-    const url = waCheckLink(l.direct_mobile);
+    const url = waCheckLink(l.direct_mobile, mode);
+    if (mode === "app") {
+      // whatsapp:// hands the number to the WhatsApp app; this page stays where it is.
+      window.location.href = url;
+      setOpened(true);
+      return;
+    }
     // Reuse one WhatsApp tab for the whole run.
     const w = tab && !tab.closed ? tab : null;
     if (w) {
@@ -48,7 +61,7 @@ export function CheckRun({ ids, onClose }: { ids: string[]; onClose: () => void 
       w.focus();
     } else setTab(window.open(url, "nexgen-wa-check"));
     setOpened(true);
-  }, [l, tab]);
+  }, [l, tab, mode]);
 
   const answer = useCallback(
     async (value: boolean | null) => {
@@ -98,8 +111,8 @@ export function CheckRun({ ids, onClose }: { ids: string[]; onClose: () => void 
 
   // Open the next number as soon as it's on screen, once the run has started.
   useEffect(() => {
-    if (l && i > 0 && !opened && tab && !tab.closed) open();
-  }, [l, i, opened, tab, open]);
+    if (mode !== "app" && l && i > 0 && !opened && tab && !tab.closed) open();
+  }, [l, i, opened, tab, open, mode]);
 
   const tag = l ? phoneTag(l) : null;
   return createPortal(
@@ -116,6 +129,23 @@ export function CheckRun({ ids, onClose }: { ids: string[]; onClose: () => void 
           <button className="iconbtn" onClick={close} aria-label="Close">
             <IX />
           </button>
+        </div>
+        <div className="row" style={{ gap: 6, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="small">Open numbers in:</span>
+          {(Object.keys(WA_OPEN_LABEL) as WaOpen[]).map((m) => (
+            <button
+              key={m}
+              className={`chip ${mode === m ? "on" : ""}`}
+              onClick={() => {
+                setMode(m);
+                setWaOpenMode(m);
+                setTab(null);
+                setOpened(false);
+              }}
+            >
+              {WA_OPEN_LABEL[m]}
+            </button>
+          ))}
         </div>
         <div className="sendrun-bar">
           <i style={{ width: `${ids.length ? (Math.min(i, ids.length) / ids.length) * 100 : 100}%` }} />
@@ -157,8 +187,7 @@ export function CheckRun({ ids, onClose }: { ids: string[]; onClose: () => void 
               </button>
             </div>
             <p className="small" style={{ marginTop: 10 }}>
-              The number opens in a WhatsApp Web tab with no message. A chat opening means they&apos;re on WhatsApp; &ldquo;phone number … is invalid&rdquo; means they&apos;re
-              not. Press Y or N here — the next number opens in the same tab.
+              {HOW[mode]} Then press Y or N here.
             </p>
           </>
         )}

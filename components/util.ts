@@ -113,8 +113,34 @@ export function placeOf(l: Pick<Lead, "biz_city" | "biz_state" | "country">) {
 
 /** Only a mobile can be on WhatsApp. Unknown line type: allowed, but labelled as unchecked. */
 /** WhatsApp Web on this number, with no message: it opens the chat, or says the number isn't on WhatsApp. */
-export function waCheckLink(phone: string) {
-  return `https://web.whatsapp.com/send?phone=${phone.replace(/\D/g, "")}`;
+export type WaOpen = "page" | "app" | "web";
+export const WA_OPEN_LABEL: Record<WaOpen, string> = {
+  page: "WhatsApp's page (wa.me)",
+  app: "WhatsApp app on this computer",
+  web: "WhatsApp Web",
+};
+/** How numbers are opened for checking — remembered on this device. */
+export function waOpenMode(): WaOpen {
+  if (typeof window === "undefined") return "page";
+  try {
+    const v = window.localStorage.getItem("nx_wa_open");
+    return v === "app" || v === "web" ? v : "page";
+  } catch {
+    return "page";
+  }
+}
+export function setWaOpenMode(m: WaOpen) {
+  try {
+    window.localStorage.setItem("nx_wa_open", m);
+  } catch {
+    /* private mode: not remembered */
+  }
+}
+export function waCheckLink(phone: string, mode: WaOpen = waOpenMode()) {
+  const d = phone.replace(/\D/g, "");
+  if (mode === "app") return `whatsapp://send?phone=${d}`;
+  if (mode === "web") return `https://web.whatsapp.com/send?phone=${d}`;
+  return `https://wa.me/${d}`;
 }
 
 export function canWhatsApp(l: Pick<Lead, "direct_mobile" | "phone_line_type">) {

@@ -195,7 +195,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
             </div>
             {l.direct_mobile && (
               <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
-                <a className="btn sm" href={waCheckLink(l.direct_mobile)} target="_blank" rel="noreferrer" title="Opens WhatsApp Web on this number, with no message">
+                <a className="btn sm" href={waCheckLink(l.direct_mobile)} target="_blank" rel="noreferrer" title="Opens this number on WhatsApp (the way you chose in the check run), with no message">
                   <IWhatsApp /> Check on WhatsApp
                 </a>
                 <span className="small">On WhatsApp?</span>
