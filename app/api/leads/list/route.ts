@@ -37,7 +37,9 @@ export async function GET(req: Request) {
   const shown = ROLE_SQL[role] ? `${inKind} and (${ROLE_SQL[role]})` : inKind;
 
   if (ids) {
-    const rows = await q<{ id: string }>(`select id from leads where ${shown} and reached_at is null and ${FILTER_SQL.whatsapp} order by ${LEAD_ORDER} limit 5000`, params);
+    // ids=check: mobiles not yet checked on WhatsApp (for the check run); otherwise mobiles not yet contacted.
+    const which = ids === "check" ? FILTER_SQL.wa_unchecked : `reached_at is null and ${FILTER_SQL.whatsapp}`;
+    const rows = await q<{ id: string }>(`select id from leads where ${shown} and ${which} order by ${LEAD_ORDER} limit 5000`, params);
     return json({ ids: rows.map((r) => r.id) });
   }
 
@@ -56,9 +58,10 @@ export async function GET(req: Request) {
         .join(", ")} from leads where ${filtered} and ${GROUP_SQL.tax}`,
       params,
     ),
-    q<{ currency: string; owed: string; n: string; to_send: string }>(
+    q<{ currency: string; owed: string; n: string; to_send: string; to_check: string }>(
       `select coalesce(currency, 'USD') as currency, sum(coalesce(nullif(debt_amount, 0), tax_debt, 0)) as owed, count(*) as n,
-              count(*) filter (where reached_at is null and ${FILTER_SQL.whatsapp}) as to_send
+              count(*) filter (where reached_at is null and ${FILTER_SQL.whatsapp}) as to_send,
+              count(*) filter (where ${FILTER_SQL.wa_unchecked}) as to_check
        from leads where ${shown} group by 1`,
       params,
     ),
@@ -75,6 +78,7 @@ export async function GET(req: Request) {
     total,
     offset,
     to_send: sums.reduce((s, r) => s + Number(r.to_send), 0),
+    to_check: sums.reduce((s, r) => s + Number(r.to_check), 0),
     owed: Object.fromEntries(sums.map((r) => [r.currency, Number(r.owed)])),
     counts: Object.fromEntries(Object.entries(counts ?? {}).map(([k, v]) => [k, Number(v)])),
     roles: Object.fromEntries(Object.entries(roles ?? {}).map(([k, v]) => [k, Number(v)])),

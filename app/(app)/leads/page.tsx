@@ -6,7 +6,7 @@ import { useFeed } from "@/components/feed";
 import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
-import { SendRun } from "@/components/SendRun";
+import { CheckRun } from "@/components/CheckRun";
 import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group, TAX_KINDS, TAX_KIND_NAME, TAX_KIND_HINT, taxKindOf, type TaxKind } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
@@ -116,6 +116,7 @@ interface ListResult {
   leads: Lead[];
   total: number;
   to_send: number;
+  to_check: number;
   owed: Record<string, number>;
   counts: Record<string, number>;
   kinds: Record<string, number>;
@@ -131,7 +132,7 @@ const ROLES: { id: Exclude<Role, "all">; label: string; hint: string }[] = [
 const PAGE = 100;
 
 export default function LeadsPage() {
-  const [run, setRun] = useState<string[] | null>(null);
+  const [checkRun, setCheckRun] = useState<string[] | null>(null);
   const { feed, search, refresh, toast } = useFeed();
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
@@ -139,6 +140,7 @@ export default function LeadsPage() {
   const [role, setRole] = useState<Role>("all");
   const [data, setData] = useState<ListResult | null>(null);
   const [shownCount, setShownCount] = useState(PAGE);
+  const [reload, setReload] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
@@ -174,7 +176,7 @@ export default function LeadsPage() {
       live = false;
       clearTimeout(t);
     };
-  }, [query, shownCount, tickStamp, term, toast]);
+  }, [query, shownCount, tickStamp, term, toast, reload]);
 
   const loadMore = async () => {
     setLoadingMore(true);
@@ -196,11 +198,11 @@ export default function LeadsPage() {
     a.click();
   };
 
-  const startRun = async () => {
+  const startCheck = async () => {
     try {
-      const r = await api<{ ids: string[] }>(query(1, "&ids=1"));
-      if (!r.ids.length) return toast("Every lead here that can get WhatsApp is already ticked Contacted");
-      setRun(r.ids);
+      const r = await api<{ ids: string[] }>(query(1, "&ids=check"));
+      if (!r.ids.length) return toast("Every mobile here has already been checked");
+      setCheckRun(r.ids);
     } catch (e) {
       toast((e as Error).message, true);
     }
@@ -221,6 +223,9 @@ export default function LeadsPage() {
               Mark all seen ({counts.unseen.toLocaleString()})
             </button>
           )}
+          <button className="btn primary" onClick={startCheck} disabled={!data.to_check} title="Go through the mobiles here not yet checked on WhatsApp, one at a time">
+            Check on WhatsApp ({data.to_check.toLocaleString()})
+          </button>
           <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">
             <IDownload />
             CSV
@@ -228,6 +233,16 @@ export default function LeadsPage() {
         </div>
       </div>
 
+
+      {checkRun && (
+        <CheckRun
+          ids={checkRun}
+          onClose={() => {
+            setCheckRun(null);
+            setReload((r) => r + 1);
+          }}
+        />
+      )}
 
       <div className="tabs" role="tablist">
         {(["all", ...GROUPS] as const).map((c) => (
