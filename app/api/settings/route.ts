@@ -277,8 +277,6 @@ export async function PUT(req: Request) {
           return bad(`That isn't a Meta access token. On the WhatsApp API Setup page press "Generate token" (or a system user's "Generate new token") and copy the whole token — it starts with EAA.`);
         if ((k === "WHATSAPP_PHONE_NUMBER_ID" || k === "WHATSAPP_WABA_ID") && !/^\d{8,25}$/.test(c))
           return bad(`That should be the long number shown on the WhatsApp API Setup page (digits only), e.g. "Phone Number ID" or "Messaging account ID".`);
-        if (k === "LOB_API_KEY" && !/^(test|live)_[A-Za-z0-9]{20,100}$/.test(c))
-          return bad("A Lob API key starts with test_ or live_ (Lob dashboard → Settings → API Keys). Copy the secret key, not the publishable one.");
         if (k !== "WHATSAPP_ACCESS_TOKEN" && (c.length < 12 || c.length > 200 || /process\.env|fetch\(|https?:|[{}()<>]/i.test(c)))
           return bad(`That doesn't look like an API key (it's ${c.length} characters and looks like ${/process\.env|fetch\(/i.test(c) ? "example code" : "other text"}). Copy only the key itself and paste it here.`);
       }

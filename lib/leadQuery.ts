@@ -1,5 +1,6 @@
 import "server-only";
 import { GOV_PHONE_SOURCES } from "./phones";
+import { getSettings } from "./config";
 
 /*
  * Which leads NEXGEN shows, and how the Leads page filters them — in SQL, so 20,000+ leads never have to travel to the
@@ -36,7 +37,9 @@ export const FILTER_SQL: Record<string, string> = {
   wa_sent: `wa_sent_at is not null`,
   owner: `phone_owner_match = 'CONFIRMED'`,
   on_whatsapp: `wa_present is true`,
-  wa_unchecked: `wa_present is null and coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
+  // Not checked yet: any number (in Brazil many businesses run WhatsApp Business on a landline).
+  wa_unchecked: `wa_present is null and direct_mobile is not null`,
+  not_on_whatsapp: `wa_present is false`,
   whatsapp: `coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   us: `coalesce(country, 'US') = 'US'`,
   br: `country = 'BR'`,
@@ -55,3 +58,29 @@ export const ROLE_SQL: Record<string, string> = {
 
 /** Newest record first; lists that publish no date per company go after dated records. */
 export const LEAD_ORDER = `(case when source in ('tax_fl','tax_de','tax_sd','tax_wy') then null else filing_date end) desc nulls last, filing_date desc nulls last, created_at desc, id`;
+
+/**
+ * The Leads page's current view as SQL, from its query string (group, kind, role, filter chip, search): shared by the
+ * list and by the runs that act on "every lead in this view" (the WhatsApp check).
+ */
+export async function viewWhere(u: URLSearchParams) {
+  const st = await getSettings();
+  const group = u.get("group") ?? "all";
+  const kind = u.get("kind") ?? "all";
+  const filter = u.get("filter") ?? "all";
+  const role = u.get("role") ?? "all";
+  const term = (u.get("q") ?? "").trim().slice(0, 100);
+  const params: unknown[] = [];
+  const conds = [completeWhere(st.individual_min_amount)];
+  if (FILTER_SQL[filter]) conds.push(FILTER_SQL[filter]);
+  if (term) {
+    params.push(`%${term.replace(/[%_\\]/g, (m) => `\\${m}`)}%`);
+    const p = `$${params.length}`;
+    conds.push(`(company_name ilike ${p} or dba ilike ${p} or founder_full_name ilike ${p} or direct_mobile ilike ${p} or case_number ilike ${p} or case_name ilike ${p} or court_name ilike ${p} or raw->>'cnpj_fmt' ilike ${p})`);
+  }
+  const filtered = conds.join(" and ");
+  const inGroup = GROUP_SQL[group] ? `${filtered} and ${GROUP_SQL[group]}` : filtered;
+  const inKind = group === "tax" && KIND_SQL[kind] ? `${inGroup} and ${KIND_SQL[kind]}` : inGroup;
+  const shown = ROLE_SQL[role] ? `${inKind} and (${ROLE_SQL[role]})` : inKind;
+  return { params, filtered, inKind, shown };
+}

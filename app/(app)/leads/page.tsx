@@ -7,11 +7,11 @@ import { LeadList } from "@/components/LeadList";
 import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
 import { CheckRun } from "@/components/CheckRun";
-import { LetterRun } from "@/components/LetterRun";
+import { WaScan } from "@/components/WaScan";
 import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group, TAX_KINDS, TAX_KIND_NAME, TAX_KIND_HINT, taxKindOf, type TaxKind } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
-type Filter = "all" | "new" | "not_contacted" | "contacted" | "agreed" | "wa_sent" | "owner" | "on_whatsapp" | "wa_unchecked" | "whatsapp" | "us" | "br";
+type Filter = "all" | "new" | "not_contacted" | "contacted" | "agreed" | "wa_sent" | "owner" | "on_whatsapp" | "not_on_whatsapp" | "wa_unchecked" | "whatsapp" | "us" | "br";
 type Source = "all" | "incoming" | "backfill";
 
 const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
@@ -22,7 +22,8 @@ const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
   { id: "owner", label: "Owner stated", test: (l) => l.phone_owner_match === "CONFIRMED" },
   { id: "whatsapp", label: "Mobile", test: (l) => canWhatsApp(l) },
   { id: "on_whatsapp", label: "On WhatsApp", test: (l) => l.wa_present === true },
-  { id: "wa_unchecked", label: "Mobile, not checked", test: (l) => l.wa_present == null && canWhatsApp(l) },
+  { id: "not_on_whatsapp", label: "Not on WhatsApp", test: (l) => l.wa_present === false },
+  { id: "wa_unchecked", label: "Not checked on WhatsApp", test: (l) => l.wa_present == null && Boolean(l.direct_mobile) },
   { id: "us", label: "United States", test: (l) => (l.country ?? "US") === "US" },
   { id: "br", label: "Brazil", test: (l) => l.country === "BR" },
 ];
@@ -118,7 +119,6 @@ interface ListResult {
   total: number;
   to_send: number;
   to_check: number;
-  to_letter: number;
   owed: Record<string, number>;
   counts: Record<string, number>;
   kinds: Record<string, number>;
@@ -135,7 +135,7 @@ const PAGE = 100;
 
 export default function LeadsPage() {
   const [checkRun, setCheckRun] = useState<string[] | null>(null);
-  const [letterRun, setLetterRun] = useState<string[] | null>(null);
+  const [scan, setScan] = useState(false);
   const { feed, search, refresh, toast } = useFeed();
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
@@ -159,6 +159,9 @@ export default function LeadsPage() {
       `/api/leads/list?group=${cat}&kind=${kind}&role=${role}&filter=${filter}&q=${encodeURIComponent(term)}&limit=${limit}${extra}`,
     [cat, kind, role, filter, term],
   );
+
+  // The view as a query string, for the WhatsApp check of "every lead in this view".
+  const view = `group=${cat}&kind=${kind}&role=${role}&filter=${filter}&q=${encodeURIComponent(term)}`;
 
   // How many rows are loaded, kept in a ref so a refresh can re-read them without re-running on every page added.
   const loadedRef = useRef(0);
@@ -237,16 +240,6 @@ export default function LeadsPage() {
     }
   };
 
-  const startLetters = async () => {
-    try {
-      const r = await api<{ ids: string[] }>(query(1, "&ids=letter"));
-      if (!r.ids.length) return toast("Every lead here already has a letter");
-      setLetterRun(r.ids);
-    } catch (e) {
-      toast((e as Error).message, true);
-    }
-  };
-
   if (!feed || !data) return <Skeleton />;
 
   return (
@@ -262,11 +255,8 @@ export default function LeadsPage() {
               Mark all seen ({counts.unseen.toLocaleString()})
             </button>
           )}
-          <button className="btn primary" onClick={startCheck} disabled={!data.to_check} title="Go through the mobiles here not yet checked on WhatsApp, one at a time">
+          <button className="btn primary" onClick={() => setScan(true)} title="Have an outside checker look up every number in this view on WhatsApp">
             Check on WhatsApp ({data.to_check.toLocaleString()})
-          </button>
-          <button className="btn primary" onClick={startLetters} disabled={!data.to_letter} title="Mail a letter to the leads in this view that haven't had one (address from the government record)">
-            Send letters ({(data.to_letter ?? 0).toLocaleString()})
           </button>
           <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">
             <IDownload />
@@ -276,11 +266,15 @@ export default function LeadsPage() {
       </div>
 
 
-      {letterRun && (
-        <LetterRun
-          ids={letterRun}
+      {scan && (
+        <WaScan
+          view={view}
+          onManual={() => {
+            setScan(false);
+            startCheck();
+          }}
           onClose={() => {
-            setLetterRun(null);
+            setScan(false);
             setReload((r) => r + 1);
           }}
         />

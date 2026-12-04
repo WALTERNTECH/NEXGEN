@@ -40,7 +40,7 @@ import { notify } from "./push";
 import { buyFigures } from "./pacer";
 import { sendPlacementTests, checkPlacement } from "./placement";
 import { govPhones, checkLineTypes } from "./phones";
-import { autoLetters } from "./letters";
+import { pollScan } from "./waScan";
 import { logRun } from "./runs";
 
 const MAX_NEW_PER_CATEGORY = 40;
@@ -1264,7 +1264,7 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("pacer", () => buyFigures(6_000));
   await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
-  await step("letters", () => autoLetters(Math.max(5_000, 50_000 - (Date.now() - t0))));
+  await step("whatsapp check", () => pollScan());
   // Email is no longer part of NEXGEN: no auto-queue, sending, inbox-placement tests or inbox reading.
   return out;
 }

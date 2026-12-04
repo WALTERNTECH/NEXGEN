@@ -5,10 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { ContactedBox } from "./LeadList";
-import { LetterBox } from "./LetterBox";
 import { waCheckLink } from "./util";
 import { waLink, waMessage } from "./util";
-import { IX, IMail, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
+import { IX, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
 import { money } from "./util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, contactState, daysSince, fmtDate, fmtTime, prettyPhone, telHref, usd, waNumber, type Lead } from "./util";
@@ -217,7 +216,6 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
                 {l.wa_checked_at && <span className="small">checked {fmtTime(l.wa_checked_at)}</span>}
               </div>
             )}
-            <LetterBox l={l} onDone={load} />
           </div>
 
           <Story l={l as StoryLead} timeline={d.timeline ?? []} />
