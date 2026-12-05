@@ -24,6 +24,7 @@ type Status = {
   pending: number | null;
   plan: { plan: string; free: boolean } | null;
   plan_error: string | null;
+  own_token: boolean;
 };
 
 const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString()}`;
@@ -36,6 +37,7 @@ export function WaScan({ view, onManual, onClose }: { view: string; onManual: ()
   const { toast, refresh } = useFeed();
   const [s, setS] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
+  const [token, setToken] = useState("");
 
   const load = useCallback(
     (plan = false) =>
@@ -72,6 +74,27 @@ export function WaScan({ view, onManual, onClose }: { view: string; onManual: ()
     }
   };
 
+  // Paste a token: NEXGEN tests it, saves it and starts checking the mobiles in this view straight away.
+  const saveToken = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ plan: string; started: number; pending: number; error: string | null }>("/api/wa-scan", {
+        method: "POST",
+        json: { action: "token", token, view },
+      });
+      setToken("");
+      if (r.error) toast(`Token saved, but Apify didn't start the check: ${r.error}`, true);
+      else if (r.started) toast(`Token saved — checking ${r.started.toLocaleString()} mobiles now`);
+      else toast(r.pending ? "Token saved — the check continues after the batch that's running" : "Token saved — every mobile here is already checked");
+      await load(true);
+      refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const per = s?.plan ? (s.plan.free ? s.checker.price.free : s.checker.price.paid) : null;
   const pending = s?.pending ?? 0;
   const t = s?.state.total;
@@ -97,6 +120,27 @@ export function WaScan({ view, onManual, onClose }: { view: string; onManual: ()
               </a>{" "}
               looks each mobile number up on WhatsApp from its own servers — landlines are skipped, so no credit goes on them. Your WhatsApp isn&apos;t linked or used, and nobody is messaged. Each lead is then marked
               On WhatsApp or Not on WhatsApp — filter on it with the chips.
+            </p>
+
+            <div className="row" style={{ gap: 8, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={token}
+                disabled={busy}
+                onChange={(e) => setToken(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && token.trim() && saveToken()}
+                placeholder={s.own_token ? "Apify token saved — paste a new one to replace it" : "Paste your Apify API token (apify_api_…)"}
+                style={{ flex: 1, minWidth: 220 }}
+              />
+              <button className="btn primary" disabled={busy || !token.trim()} onClick={saveToken}>
+                {busy ? "Saving…" : "Save and check"}
+              </button>
+            </div>
+            <p className="small" style={{ marginTop: 4 }}>
+              console.apify.com → Settings → API &amp; Integrations → Personal API token. As soon as it&apos;s saved, NEXGEN starts checking the mobiles in this view.
             </p>
 
             {s.plan_error ? (

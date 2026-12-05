@@ -1,5 +1,5 @@
 import "server-only";
-import { getSetting, secret, setSetting } from "./config";
+import { getSetting, saveSecret, secret, secretSource, setSetting } from "./config";
 import { lease, one, q, release } from "./db";
 import { FILTER_SQL, LEAD_ORDER, viewWhere } from "./leadQuery";
 import { logRun } from "./runs";
@@ -43,9 +43,17 @@ export interface ScanState {
   plan?: string | null;
 }
 
+/** The token for the check: its own (pasted in the check window or Settings), else the main Apify token. */
+async function scanToken() {
+  return (await secret("APIFY_WA_TOKEN")) ?? (await secret("APIFY_API_TOKEN"));
+}
+export async function hasOwnScanToken() {
+  return Boolean(await secretSource("APIFY_WA_TOKEN"));
+}
+
 async function apify<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = await secret("APIFY_API_TOKEN");
-  if (!token) throw new Error("Paste your Apify API token in Settings first");
+  const token = await scanToken();
+  if (!token) throw new Error("Paste your Apify API token first");
   const r = await fetch(`${API}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -287,4 +295,35 @@ export async function retryUnknown(view: string) {
   const { shown, params } = await viewWhere(new URLSearchParams(view));
   const r = await q(`update leads set wa_scan_at = null where ${shown} and wa_present is null and wa_scan_at is not null returning id`, params);
   return r.length;
+}
+
+/**
+ * Paste an Apify API token for the check: NEXGEN tests it with Apify, saves it (encrypted, like every key), and starts
+ * checking the mobiles in the given view straight away.
+ */
+export async function saveScanToken(raw: string, view: string): Promise<{ plan: string; started: number; pending: number; error: string | null }> {
+  const t = String(raw ?? "").trim().replace(/^Bearer\s+/i, "");
+  if (!/^(apify_api_)?[A-Za-z0-9]{20,80}$/.test(t))
+    throw new Error("That isn't an Apify API token. On console.apify.com → Settings → API & Integrations, copy the Personal API token (it starts with apify_api_) and paste only that.");
+  const r = await fetch(`${API}/users/me`, { headers: { Authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(20_000), cache: "no-store" });
+  if (r.status === 401 || r.status === 403) throw new Error("Apify says that token isn't valid. Copy it again from console.apify.com → Settings → API & Integrations.");
+  if (!r.ok) throw new Error(`Apify ${r.status} while checking the token — try again`);
+  const me = (await r.json()) as { data?: { plan?: { id?: string } } };
+  const plan = me.data?.plan?.id ?? "unknown";
+  await saveSecret("APIFY_WA_TOKEN", t);
+  const st = await scanState();
+  st.error = null;
+  st.plan = plan;
+  await save(st);
+  await logRun("system", true, `WhatsApp check: Apify token saved (${plan.toLowerCase()} plan) — starting the check`);
+  try {
+    const res = await startScan(view);
+    return { plan, ...res, error: null };
+  } catch (e) {
+    const msg = (e as Error).message;
+    const s2 = await scanState();
+    s2.error = msg;
+    await save(s2);
+    return { plan, started: 0, pending: await pendingCount(view), error: msg };
+  }
 }

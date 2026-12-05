@@ -1,4 +1,4 @@
-import { apifyPlan, pendingCount, retryUnknown, scanState, setScanAuto, startScan, stopScan, WA_CHECKER } from "@/lib/waScan";
+import { apifyPlan, hasOwnScanToken, pendingCount, saveScanToken, retryUnknown, scanState, setScanAuto, startScan, stopScan, WA_CHECKER } from "@/lib/waScan";
 import { json } from "../_util";
 
 export const dynamic = "force-dynamic";
@@ -25,14 +25,16 @@ export async function GET(req: Request) {
     pending: view != null ? await pendingCount(view) : null,
     plan,
     plan_error: planError,
+    own_token: await hasOwnScanToken(),
   });
 }
 
 export async function POST(req: Request) {
-  const b = (await req.json().catch(() => ({}))) as { action?: string; view?: string; on?: boolean };
+  const b = (await req.json().catch(() => ({}))) as { action?: string; view?: string; on?: boolean; token?: string };
   const view = typeof b.view === "string" ? b.view.slice(0, 1000) : "";
   try {
     if (b.action === "start") return json(await startScan(view));
+    if (b.action === "token") return json(await saveScanToken(String(b.token ?? ""), view));
     if (b.action === "stop") {
       await stopScan();
       return json({ ok: true });

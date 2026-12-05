@@ -280,6 +280,15 @@ export async function PUT(req: Request) {
         if (k !== "WHATSAPP_ACCESS_TOKEN" && (c.length < 12 || c.length > 200 || /process\.env|fetch\(|https?:|[{}()<>]/i.test(c)))
           return bad(`That doesn't look like an API key (it's ${c.length} characters and looks like ${/process\.env|fetch\(/i.test(c) ? "example code" : "other text"}). Copy only the key itself and paste it here.`);
       }
+      // The WhatsApp check's own Apify token: tested with Apify, saved, and the check of every mobile starts.
+      if (k === "APIFY_WA_TOKEN" && v) {
+        try {
+          await (await import("@/lib/waScan")).saveScanToken(String(v), "");
+        } catch (e) {
+          return bad((e as Error).message);
+        }
+        continue;
+      }
       await saveSecret(k as SecretName, v ? String(v) : null);
       // A new email/website source: give every company that ended without an email another search.
       if (v && ["HUNTER_API_KEY", "SERPER_API_KEY", "OPENCORPORATES_API_KEY"].includes(k)) {

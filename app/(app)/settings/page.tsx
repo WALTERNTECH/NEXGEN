@@ -75,6 +75,7 @@ const KEYS = [
   // removed: { name: "HUNTER_API_KEY", label: "Hunter.io API key (recommended)", check: null, help: "Finds verified emails from a company name or website. Free: 25 searches/month; Starter $49/month. hunter.io → API" },
   // removed: { name: "SERPER_API_KEY", label: "Serper.dev API key (recommended)", check: null, help: "Google search results to find each company's website and owner. 2,500 free searches, then about $50 per 50,000. serper.dev → API key" },
   { name: "APIFY_API_TOKEN", label: "Apify API token (paid tax-lien feeds)", check: "apify", help: "console.apify.com/settings/integrations → Personal API token" },
+  { name: "APIFY_WA_TOKEN", label: "Apify API token for the WhatsApp check", check: null, help: "Pasting a token starts checking the mobile numbers on WhatsApp straight away. Leave empty to use the Apify token above" },
   { name: "TWILIO_ACCOUNT_SID", label: "Twilio Account SID (phone line check)", check: null, help: "Says if a number is mobile (WhatsApp-able) or a landline — $0.008 a check. console.twilio.com → Account Info" },
   { name: "TWILIO_AUTH_TOKEN", label: "Twilio Auth Token", check: null, help: "Same page as the Account SID (click Show)" },
   // removed: { name: "OPENCORPORATES_API_KEY", label: "OpenCorporates API key (optional, paid)", check: null, help: "Officer names for companies in every state. Without it, NEXGEN uses the free NY, CO, CT and OR registries plus the company website." },
