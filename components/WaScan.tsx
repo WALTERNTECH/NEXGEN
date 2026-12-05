@@ -95,7 +95,7 @@ export function WaScan({ view, onManual, onClose }: { view: string; onManual: ()
               <a href={s.checker.page} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>
                 {s.checker.name}
               </a>{" "}
-              looks each number up on WhatsApp from its own servers. Your WhatsApp isn&apos;t linked or used, and nobody is messaged. Each lead is then marked
+              looks each mobile number up on WhatsApp from its own servers — landlines are skipped, so no credit goes on them. Your WhatsApp isn&apos;t linked or used, and nobody is messaged. Each lead is then marked
               On WhatsApp or Not on WhatsApp — filter on it with the chips.
             </p>
 
@@ -117,7 +117,7 @@ export function WaScan({ view, onManual, onClose }: { view: string; onManual: ()
               </div>
             ) : (
               <p style={{ margin: "10px 0" }}>
-                <b>{pending.toLocaleString()}</b> number{pending === 1 ? "" : "s"} in this view not checked yet
+                <b>{pending.toLocaleString()}</b> mobile number{pending === 1 ? "" : "s"} in this view not checked yet
                 {per != null && pending ? ` — about ${usd(pending * per)} in all` : ""}.
               </p>
             )}
@@ -137,7 +137,7 @@ export function WaScan({ view, onManual, onClose }: { view: string; onManual: ()
                 </button>
               ) : (
                 <button className="btn primary" disabled={busy || !pending || Boolean(s.plan_error)} onClick={() => act("start", {}, "WhatsApp check started")}>
-                  Check {pending.toLocaleString()} numbers
+                  Check {pending.toLocaleString()} mobiles
                 </button>
               )}
               {!running && t && t.unknown > 0 && (

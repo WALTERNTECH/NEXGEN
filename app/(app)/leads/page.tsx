@@ -23,7 +23,7 @@ const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
   { id: "whatsapp", label: "Mobile", test: (l) => canWhatsApp(l) },
   { id: "on_whatsapp", label: "On WhatsApp", test: (l) => l.wa_present === true },
   { id: "not_on_whatsapp", label: "Not on WhatsApp", test: (l) => l.wa_present === false },
-  { id: "wa_unchecked", label: "Not checked on WhatsApp", test: (l) => l.wa_present == null && Boolean(l.direct_mobile) },
+  { id: "wa_unchecked", label: "Mobile, not checked", test: (l) => l.wa_present == null && canWhatsApp(l) },
   { id: "us", label: "United States", test: (l) => (l.country ?? "US") === "US" },
   { id: "br", label: "Brazil", test: (l) => l.country === "BR" },
 ];
@@ -255,7 +255,7 @@ export default function LeadsPage() {
               Mark all seen ({counts.unseen.toLocaleString()})
             </button>
           )}
-          <button className="btn primary" onClick={() => setScan(true)} title="Have an outside checker look up every number in this view on WhatsApp">
+          <button className="btn primary" onClick={() => setScan(true)} title="Have an outside checker look up every mobile number in this view on WhatsApp (landlines are skipped)">
             Check on WhatsApp ({data.to_check.toLocaleString()})
           </button>
           <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">

@@ -37,8 +37,8 @@ export const FILTER_SQL: Record<string, string> = {
   wa_sent: `wa_sent_at is not null`,
   owner: `phone_owner_match = 'CONFIRMED'`,
   on_whatsapp: `wa_present is true`,
-  // Not checked yet: any number (in Brazil many businesses run WhatsApp Business on a landline).
-  wa_unchecked: `wa_present is null and direct_mobile is not null`,
+  // Mobiles not checked yet (landlines, VoIP and toll-free numbers are never sent to the checker: they'd use up credit).
+  wa_unchecked: `wa_present is null and direct_mobile is not null and coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   not_on_whatsapp: `wa_present is false`,
   whatsapp: `coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   us: `coalesce(country, 'US') = 'US'`,

@@ -82,7 +82,7 @@ export async function apifyPlan(): Promise<{ plan: string; free: boolean }> {
   return { plan, free: /free/i.test(plan) };
 }
 
-/** The leads still to check in a view: on record with a number, never checked, never sent to the checker. */
+/** The leads still to check in a view: a mobile on record, never checked, never sent to the checker (landlines are skipped). */
 async function pending(view: string, limit: number) {
   const { shown, params } = await viewWhere(new URLSearchParams(view));
   return q<{ id: string; direct_mobile: string; country: string | null }>(
