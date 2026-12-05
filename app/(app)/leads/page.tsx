@@ -8,6 +8,7 @@ import { TemplateBuilder } from "@/components/TemplateBuilder";
 import { IDownload } from "@/components/icons";
 import { CheckRun } from "@/components/CheckRun";
 import { WaScan } from "@/components/WaScan";
+import { WaSend } from "@/components/WaSend";
 import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group, TAX_KINDS, TAX_KIND_NAME, TAX_KIND_HINT, taxKindOf, type TaxKind } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
@@ -119,6 +120,7 @@ interface ListResult {
   total: number;
   to_send: number;
   to_check: number;
+  to_message: number;
   owed: Record<string, number>;
   counts: Record<string, number>;
   kinds: Record<string, number>;
@@ -136,6 +138,7 @@ const PAGE = 100;
 export default function LeadsPage() {
   const [checkRun, setCheckRun] = useState<string[] | null>(null);
   const [scan, setScan] = useState(false);
+  const [send, setSend] = useState(false);
   const { feed, search, refresh, toast } = useFeed();
   const [cat, setCat] = useState<Group | "all">("all");
   const [filter, setFilter] = useState<Filter>("all");
@@ -258,6 +261,9 @@ export default function LeadsPage() {
           <button className="btn primary" onClick={() => setScan(true)} title="Have an outside checker look up every mobile number in this view on WhatsApp (landlines are skipped)">
             Check on WhatsApp ({data.to_check.toLocaleString()})
           </button>
+          <button className="btn primary" onClick={() => setSend(true)} disabled={!data.to_message} title="Write your message and send it to the leads here that are on WhatsApp and not contacted yet">
+            Message on WhatsApp ({(data.to_message ?? 0).toLocaleString()})
+          </button>
           <button className="btn" onClick={download} disabled={!shown.length} title="The leads loaded on this page">
             <IDownload />
             CSV
@@ -266,6 +272,15 @@ export default function LeadsPage() {
       </div>
 
 
+      {send && (
+        <WaSend
+          view={view}
+          onClose={() => {
+            setSend(false);
+            setReload((r) => r + 1);
+          }}
+        />
+      )}
       {scan && (
         <WaScan
           view={view}
