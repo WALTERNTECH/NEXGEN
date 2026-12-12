@@ -54,12 +54,12 @@ export function urgencyStage(score: number | null | undefined): UrgencyStage | n
 
 const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
-/** SQL for a lead's score (0 = cleared, or nothing to rank). */
+/** SQL for a lead's score (0 = nothing to rank). */
 export function urgencySql() {
   const ins = `case when jsonb_typeof(raw->'inscriptions') = 'array' then raw->'inscriptions' else '[]'::jsonb end`;
   const stage = `case ${PGFN_STAGES.map((s) => `when ${s.like.map((p) => `i->>'s' ilike ${lit(p)}`).join(" or ")} then ${s.score}`).join(" ")} else case when coalesce((i->>'a')::boolean, false) then 60 else 20 end end`;
-  return `case when cleared_at is not null then 0
-    when source = 'pgfn' then coalesce((select max(${stage}) from jsonb_array_elements(${ins}) i), 20)
+  // Cleared companies are ranked too, by the furthest stage their debts reached (the Cleared page lists them by it).
+  return `case when source = 'pgfn' then coalesce((select max(${stage}) from jsonb_array_elements(${ins}) i), 20)
     ${SOURCE_STAGES.map((s) => `when ${s.where} then ${s.score}`).join(" ")}
     else 0 end`;
 }

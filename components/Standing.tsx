@@ -10,6 +10,13 @@ const both = (v: number | string | null | undefined, c?: string | null) => {
   return d && f && f !== d ? `${d} (${f})` : d;
 };
 
+/** What the stage a cleared debt had reached means now. */
+export function clearedStageLine(l: Lead, next: string) {
+  if (l.cleared_kind === "paid_down") return `Still owed on the rest. Next: ${next}`;
+  if (l.cleared_kind === "in_plan") return `Stage it had reached before the payment plan — if the plan lapses, collection picks up from here. Next: ${next}`;
+  return "Stage it had reached before it was paid off.";
+}
+
 /** When the debt was cleared: after the last list that still had it, by the first list without it. */
 export function clearedWhen(l: Lead): string | null {
   const q = l.cleared_to_quarter;
@@ -24,11 +31,16 @@ export function StagePills({ l }: { l: Lead }) {
   if (l.cleared_at) {
     const after = l.cleared_kind === "paid_down" ? money(l.cleared_to, l.currency) : null;
     const when = clearedWhen(l);
+    const s = urgencyStage(l.urgency);
     return (
       <div className="stage">
-        <span className="pill green" title={l.cleared_note ?? "The debt left the record"}>
-          {after ? `Paid down to ${after}` : l.cleared_kind === "in_plan" ? "Cleared · payment plan" : "Cleared · paid off"}
-        </span>
+        <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
+          <span className="pill green" title={l.cleared_note ?? "The debt left the record"}>
+            {after ? `Paid down to ${after}` : l.cleared_kind === "in_plan" ? "Cleared · payment plan" : "Cleared · paid off"}
+          </span>
+          {s && <span className={`pill ${s.tone}`}>{s.label}</span>}
+        </div>
+        {s && <div className="small">{clearedStageLine(l, s.next)}</div>}
         {when && <div className="small">Cleared {when}</div>}
       </div>
     );
@@ -72,6 +84,15 @@ export function StandingCard({ l }: { l: Lead }) {
               <tr>
                 <td className="muted">{l.cleared_kind === "paid_down" ? "Paid" : l.cleared_kind === "in_plan" ? "Moved to a plan" : "Cleared"}</td>
                 <td className="num">{paid}</td>
+              </tr>
+            )}
+            {urgencyStage(l.urgency) && (
+              <tr>
+                <td className="muted">Stage reached</td>
+                <td>
+                  <span className={`pill ${urgencyStage(l.urgency)!.tone}`}>{urgencyStage(l.urgency)!.label}</span>
+                  <div className="small" style={{ marginTop: 4 }}>{clearedStageLine(l, urgencyStage(l.urgency)!.next)}</div>
+                </td>
               </tr>
             )}
             {when && (

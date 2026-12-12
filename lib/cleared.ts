@@ -68,7 +68,7 @@ export async function markCleared(opts: {
       note = `Paid down on the ${label}: ${fmt(before, l.currency ?? "USD")} on ${day(l.source_seen_at)}, ${fmt(after, l.currency ?? "USD")} on ${day(startedAt)} (${fmt(before - after, l.currency ?? "USD")} paid).`;
     }
     await q(
-      `update leads set cleared_at = now(), cleared_kind = $2, cleared_from = $3, cleared_to = $4, cleared_seen_last = $5, cleared_note = $6, urgency = 0, urgency_at = now()
+      `update leads set cleared_at = now(), cleared_kind = $2, cleared_from = $3, cleared_to = $4, cleared_seen_last = $5, cleared_note = $6, urgency_at = null
        where id = $1`,
       [l.id, kind, before, to, l.source_seen_at, note],
     );

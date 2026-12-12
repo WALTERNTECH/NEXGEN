@@ -65,8 +65,8 @@ export const ROLE_SQL: Record<string, string> = {
   other: `phone_owner_match <> 'CONFIRMED' and coalesce(founder_title, '') !~* '${CEO_RE}' and coalesce(founder_title, '') !~* '${OFFICER_RE}'`,
 };
 
-/** Cleared companies: the largest debt cleared first. */
-export const CLEARED_ORDER = `coalesce(cleared_from, 0) desc, id`;
+/** Cleared companies: the furthest stage reached first, then the largest debt. */
+export const CLEARED_ORDER = `coalesce(urgency, 0) desc, coalesce(cleared_from, 0) desc, id`;
 
 /** Newest record first; lists that publish no date per company go after dated records. */
 /** Leads: nearest to a bank freeze, seizure or sale first, then the most owed. */

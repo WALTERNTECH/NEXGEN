@@ -6,9 +6,10 @@ import { useFeed } from "@/components/feed";
 import { LeadList } from "@/components/LeadList";
 import { money, toUsd, type Lead } from "@/components/util";
 
-type How = "all" | "paid_off" | "in_plan" | "paid_down";
+type How = "all" | "urgent" | "paid_off" | "in_plan" | "paid_down";
 const HOW: { id: How; label: string; hint: string }[] = [
-  { id: "all", label: "All", hint: "" },
+  { id: "all", label: "All", hint: "Most urgent first" },
+  { id: "urgent", label: "Most urgent", hint: "Debts that had reached a seizure, an auction, a court summons or a tax warrant" },
   { id: "paid_off", label: "Paid off", hint: "Gone from the list: nothing left owing" },
   { id: "in_plan", label: "Payment plan", hint: "Moved out of active collection into an installment plan" },
   { id: "paid_down", label: "Paid down", hint: "Still listed, for a smaller amount" },

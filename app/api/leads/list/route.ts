@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       q(`select ${LEAD_COLS} from leads where ${shown} order by ${order} limit ${limit} offset ${offset}`, params),
       one<Record<string, string>>(
         `select count(*) as "all", count(*) filter (where cleared_kind = 'paid_off') as paid_off, count(*) filter (where cleared_kind = 'in_plan') as in_plan,
-                count(*) filter (where cleared_kind = 'paid_down') as paid_down from leads where ${base}`,
+                count(*) filter (where cleared_kind = 'paid_down') as paid_down, count(*) filter (where ${FILTER_SQL.urgent}) as urgent from leads where ${base}`,
         params,
       ),
       q<{ currency: string; before: string; now: string; n: string }>(
