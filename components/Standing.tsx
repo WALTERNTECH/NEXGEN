@@ -23,10 +23,14 @@ export function clearedWhen(l: Lead): string | null {
 export function StagePills({ l }: { l: Lead }) {
   if (l.cleared_at) {
     const after = l.cleared_kind === "paid_down" ? money(l.cleared_to, l.currency) : null;
+    const when = clearedWhen(l);
     return (
-      <span className="pill green" title={l.cleared_note ?? "The debt left the record"}>
-        {after ? `Paid down to ${after}` : l.cleared_kind === "in_plan" ? "Cleared · payment plan" : "Cleared"}
-      </span>
+      <div className="stage">
+        <span className="pill green" title={l.cleared_note ?? "The debt left the record"}>
+          {after ? `Paid down to ${after}` : l.cleared_kind === "in_plan" ? "Cleared · payment plan" : "Cleared · paid off"}
+        </span>
+        {when && <div className="small">Cleared {when}</div>}
+      </div>
     );
   }
   const s = urgencyStage(l.urgency);

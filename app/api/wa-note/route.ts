@@ -1,63 +1,100 @@
-import { getSetting } from "@/lib/config";
+import { getSetting, getSettings } from "@/lib/config";
 import { one, q } from "@/lib/db";
-import { viewWhere } from "@/lib/leadQuery";
+import { completeWhere, GROUP_SQL, URGENT_ORDER, viewWhere } from "@/lib/leadQuery";
+import { NOTE_KEYS, type NoteKey } from "@/lib/noteKeys";
 import { openText, sealText } from "@/lib/privacy";
 import { logRun } from "@/lib/runs";
 import { toPortuguese } from "@/lib/translate";
-import { getNote, langOf, NOTE_LEAD_COLS, saveNote, situation, type NoteLead } from "@/lib/waNote";
+import { categoryText, getNote, langOf, NOTE_LEAD_COLS, noteKeyOf, saveNote, situation, type Note, type NoteLead } from "@/lib/waNote";
 import { json } from "../_util";
 
 export const dynamic = "force-dynamic";
 
-type Row = NoteLead & { founder_full_name: string | null; wa_opener: string | null; wa_body: string | null; wa_saved_at: string | null };
+type Row = NoteLead & { founder_full_name: string | null; wa_opener: string | null; wa_tpl: string | null; wa_body: string | null; wa_saved_at: string | null };
+const COLS = `${NOTE_LEAD_COLS}, wa_opener, wa_tpl, wa_body, wa_saved_at`;
 
-const target = (l: Row) => ({
+const target = (l: Row, note: Note) => ({
   id: l.id,
   company: l.dba || l.company_name,
   person: l.founder_full_name,
   phone: l.direct_mobile,
   lang: langOf(l),
-  // Written from this lead's record; "opener"/"body" are what you saved for this lead (sealed at rest).
+  key: noteKeyOf(l),
+  // Written from this lead's record now, and your saved message for the lead's category (Settings).
   situation: situation(l),
+  category_text: categoryText(note, l),
+  // What you saved for this lead (sealed at rest): the opening, the category message and your own text, exactly.
   opener: openText(l.wa_opener),
+  tpl: openText(l.wa_tpl),
   body: openText(l.wa_body),
   saved_at: l.wa_saved_at,
 });
 
+/** For Settings: one lead of each category (the most urgent), to show the opening your message goes under. */
+async function samples() {
+  const st = await getSettings();
+  const base = completeWhere(st.individual_min_amount);
+  const br = `upper(coalesce(country, 'US')) = 'BR'`;
+  const where: Record<NoteKey, string> = {
+    tax_pt: `${br} and cleared_at is null and ${GROUP_SQL.tax}`,
+    suit_pt: `${br} and cleared_at is null and ${GROUP_SQL.suit}`,
+    cleared_pt: `${br} and cleared_at is not null`,
+    tax_en: `not ${br} and cleared_at is null and ${GROUP_SQL.tax}`,
+    debt_en: `not ${br} and cleared_at is null and ${GROUP_SQL.debt}`,
+    suit_en: `not ${br} and cleared_at is null and ${GROUP_SQL.suit}`,
+    cleared_en: `not ${br} and cleared_at is not null`,
+  };
+  const out: Partial<Record<NoteKey, { company: string; situation: string }>> = {};
+  for (const k of NOTE_KEYS) {
+    const l = await one<Row>(`select ${COLS} from leads where ${base} and ${where[k.key]} and direct_mobile is not null order by ${URGENT_ORDER} limit 1`);
+    if (l) out[k.key] = { company: l.dba || l.company_name, situation: situation(l) };
+  }
+  return out;
+}
+
 /**
- * The WhatsApp message: your default text per language, and every lead in the view that is on WhatsApp and not
- * contacted yet — each with its opening written from its own record, and the message you saved for it, if any.
- * ?id= returns that one lead (the lead drawer), whatever its WhatsApp status.
+ * The WhatsApp message. ?templates=1: your message per category, with a sample opening for each (Settings).
+ * ?id=: one lead (the lead drawer). Otherwise every lead in the view that is on WhatsApp and not contacted yet.
  */
 export async function GET(req: Request) {
   const u = new URL(req.url).searchParams;
-  const cols = `${NOTE_LEAD_COLS}, wa_opener, wa_body, wa_saved_at`;
+  const note = await getNote();
+  const my_name = (await getSetting<string>("wa_my_name")) ?? "";
+  if (u.get("templates")) return json({ note, my_name, samples: await samples() });
   let rows: Row[];
   const id = u.get("id");
   if (id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "No lead" }, 400);
-    rows = await q<Row>(`select ${cols} from leads where id = $1`, [id]);
+    rows = await q<Row>(`select ${COLS} from leads where id = $1`, [id]);
   } else {
     const { shown, params, order } = await viewWhere(new URLSearchParams(u.get("view") ?? ""));
-    rows = await q<Row>(`select ${cols} from leads where ${shown} and wa_present is true and reached_at is null order by ${order} limit 1000`, params);
+    rows = await q<Row>(`select ${COLS} from leads where ${shown} and wa_present is true and reached_at is null order by ${order} limit 1000`, params);
   }
-  return json({ note: await getNote(), my_name: (await getSetting<string>("wa_my_name")) ?? "", targets: rows.map(target) });
+  return json({ note, my_name, targets: rows.map((l) => target(l, note)) });
 }
 
 export async function POST(req: Request) {
-  const b = (await req.json().catch(() => ({}))) as { action?: string; en?: string; pt?: string; my_name?: string; id?: string; opener?: string; body?: string; text?: string };
-  if (b.action === "save") return json({ note: await saveNote({ en: b.en, pt: b.pt }, b.my_name) });
+  const b = (await req.json().catch(() => ({}))) as Record<string, string | undefined>;
+  const t = (s: unknown) => String(s ?? "").replace(/\r\n/g, "\n").trim().slice(0, 4000);
+  if (b.action === "save") {
+    const n: Partial<Note> = {};
+    for (const k of [...NOTE_KEYS.map((x) => x.key), "en", "pt"] as const) if (b[k] !== undefined) n[k] = b[k]!;
+    return json({ note: await saveNote(n, b.my_name) });
+  }
   const idOk = /^[0-9a-f-]{36}$/i.test(String(b.id ?? ""));
   if (b.action === "save_lead") {
     if (!idOk) return json({ error: "No lead" }, 400);
-    const t = (s: unknown) => String(s ?? "").replace(/\r\n/g, "\n").trim().slice(0, 4000);
-    const opener = t(b.opener);
-    const body = t(b.body);
+    const seal = (s: unknown) => (t(s) ? sealText(t(s)) : null);
     const r = await one<{ id: string }>(
-      `update leads set wa_opener = $2, wa_body = $3, wa_saved_at = case when $2::text is null and $3::text is null then null else now() end where id = $1 returning id`,
-      [b.id, opener ? sealText(opener) : null, body ? sealText(body) : null],
+      `update leads set wa_opener = $2, wa_tpl = $3, wa_body = $4, wa_saved_at = now() where id = $1 returning id`,
+      [b.id, seal(b.opener), seal(b.tpl), seal(b.body)],
     );
     if (!r) return json({ error: "Lead not found" }, 404);
+    return json({ ok: true });
+  }
+  if (b.action === "reset_lead") {
+    if (!idOk) return json({ error: "No lead" }, 400);
+    await q(`update leads set wa_opener = null, wa_tpl = null, wa_body = null, wa_saved_at = null where id = $1`, [b.id]);
     return json({ ok: true });
   }
   if (b.action === "translate") {

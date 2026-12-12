@@ -1,6 +1,7 @@
 import "server-only";
 import { getSetting, setSetting } from "./config";
-import { keyOfLead, WA_LEAD_COLS, type WaLead } from "./whatsapp";
+import { groupOfLead, keyOfLead, WA_LEAD_COLS, type WaLead } from "./whatsapp";
+import { NOTE_KEYS, type NoteKey } from "./noteKeys";
 
 /*
  * The WhatsApp message you send yourself, lead by lead, from your own WhatsApp.
@@ -12,10 +13,9 @@ import { keyOfLead, WA_LEAD_COLS, type WaLead } from "./whatsapp";
  */
 
 export type NoteLang = "en" | "pt";
-export interface Note {
-  en: string;
-  pt: string;
-}
+/** Your message per category (Settings), plus the older one-per-language text (en / pt) as a fallback. */
+export type Note = Record<NoteKey | NoteLang, string>;
+const ALL_KEYS: (NoteKey | NoteLang)[] = ["en", "pt", ...NOTE_KEYS.map((k) => k.key)];
 export type NoteLead = WaLead & {
   founder_title: string | null;
   biz_city: string | null;
@@ -30,12 +30,13 @@ export type NoteLead = WaLead & {
 export const NOTE_LEAD_COLS = `${WA_LEAD_COLS}, founder_title, biz_city, biz_state, cleared_at, cleared_kind, cleared_from, cleared_to, cleared_seen_last, urgency`;
 
 export async function getNote(): Promise<Note> {
-  return { en: "", pt: "", ...((await getSetting<Partial<Note>>("wa_note")) ?? {}) };
+  const saved = (await getSetting<Partial<Note>>("wa_note")) ?? {};
+  return Object.fromEntries(ALL_KEYS.map((k) => [k, saved[k] ?? ""])) as Note;
 }
 export async function saveNote(n: Partial<Note>, myName?: string) {
   const cur = await getNote();
   const t = (s: unknown) => String(s ?? "").replace(/\r\n/g, "\n").trim().slice(0, 2500);
-  const next: Note = { en: n.en !== undefined ? t(n.en) : cur.en, pt: n.pt !== undefined ? t(n.pt) : cur.pt };
+  const next = Object.fromEntries(ALL_KEYS.map((k) => [k, n[k] !== undefined ? t(n[k]) : cur[k]])) as Note;
   await setSetting("wa_note", next);
   if (myName !== undefined) await setSetting("wa_my_name", String(myName).trim().slice(0, 80));
   return next;
@@ -60,6 +61,19 @@ const list = (xs: string[], lang: NoteLang) =>
 
 export function langOf(l: Pick<WaLead, "country">): NoteLang {
   return String(l.country ?? "US").toUpperCase() === "BR" ? "pt" : "en";
+}
+
+/** The lead's message category: cleared, or tax / commercial debt / lawsuit, in its language. */
+export function noteKeyOf(l: NoteLead): NoteKey {
+  const lang = langOf(l);
+  if (l.cleared_at) return `cleared_${lang}` as NoteKey;
+  const g = groupOfLead(l);
+  const k = `${g}_${lang}`;
+  return (NOTE_KEYS.some((x) => x.key === k) ? k : `tax_${lang}`) as NoteKey;
+}
+/** Your saved message for the lead's category (or the older one-per-language text). */
+export function categoryText(note: Note, l: NoteLead) {
+  return note[noteKeyOf(l)] || note[langOf(l)] || "";
 }
 
 type Insc = { k?: string; r?: string; v?: number; d?: string; a?: boolean };

@@ -97,6 +97,18 @@ export function ContactButtons({ l }: { l: Lead }) {
 }
 
 function Money({ l }: { l: Lead }) {
+  if (l.cleared_at) {
+    const before = money(l.cleared_from ?? l.debt_amount, l.currency);
+    const filedBefore = (l.currency ?? "USD").toUpperCase() !== "USD" ? moneyAsFiled(l.cleared_from ?? l.debt_amount, l.currency) : null;
+    const now = l.cleared_kind === "paid_down" ? money(l.cleared_to, l.currency) : null;
+    return (
+      <>
+        {before ? <b className="num">{before}</b> : <span className="muted">—</span>}
+        {filedBefore && <div className="small muted num" title="The amount as the record states it">{filedBefore} on record</div>}
+        <div className="small" style={{ color: "var(--good)" }}>{now ? `Now ${now}` : l.cleared_kind === "in_plan" ? "Now in a payment plan" : "Now nothing owed"}</div>
+      </>
+    );
+  }
   const total = money(l.debt_amount, l.currency);
   const filed = (l.currency ?? "USD").toUpperCase() !== "USD" ? moneyAsFiled(l.debt_amount ?? l.tax_debt, l.currency) : null;
   const tax = money(l.tax_debt, l.currency);
@@ -159,7 +171,7 @@ function Email({ l }: { l: Lead }) {
 }
 
 
-export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; selectable?: boolean; empty?: React.ReactNode }) {
+export function LeadList({ leads, selectable = true, empty, cleared = false }: { leads: Lead[]; selectable?: boolean; empty?: React.ReactNode; cleared?: boolean }) {
   const { openLead, fresh, toast, refresh, feed } = useFeed();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [kind, setKind] = useState<"initial" | "followup" | null>(null);
@@ -278,7 +290,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                 </th>
               )}
               <th>Company</th>
-              <th>Total debt / tax</th>
+              <th>{cleared ? "Owed before clearing" : "Total debt / tax"}</th>
               <th>Filed</th>
               <th>Owner</th>
               <th>Contact</th>
@@ -364,8 +376,12 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                       <i style={{ background: GROUP_COLOR[groupOf(l)] }} />
                       {GROUP_NAME[groupOf(l)]}
                     </span>
-                    {money(l.debt_amount, l.currency) ? `${money(l.debt_amount, l.currency)} · ` : ""}
-                    {money(l.tax_debt, l.currency) && money(l.tax_debt, l.currency) !== money(l.debt_amount, l.currency) ? `Tax ${money(l.tax_debt, l.currency)} · ` : ""}
+                    {l.cleared_at
+                      ? `Owed ${money(l.cleared_from ?? l.debt_amount, l.currency) ?? "—"}${l.cleared_kind === "paid_down" ? `, now ${money(l.cleared_to, l.currency)}` : ""} · `
+                      : money(l.debt_amount, l.currency)
+                        ? `${money(l.debt_amount, l.currency)} · `
+                        : ""}
+                    {!l.cleared_at && money(l.tax_debt, l.currency) && money(l.tax_debt, l.currency) !== money(l.debt_amount, l.currency) ? `Tax ${money(l.tax_debt, l.currency)} · ` : ""}
                     {fmtDate(l.filing_date)}
                     <div className="small muted">{dateLabel(l)}</div>
                     {days !== null ? ` · ${days}d` : ""}

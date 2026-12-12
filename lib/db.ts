@@ -310,6 +310,8 @@ create index if not exists leads_urgency_idx on leads (urgency desc nulls last);
 -- Your WhatsApp message for this lead, as you saved it: the opening (situation) and your text below it.
 alter table leads add column if not exists wa_opener text;
 alter table leads add column if not exists wa_body text;
+-- The category message (Settings) as it was when you saved this lead's message.
+alter table leads add column if not exists wa_tpl text;
 alter table leads add column if not exists wa_saved_at timestamptz;
 create table if not exists wa_messages (
   id bigserial primary key,

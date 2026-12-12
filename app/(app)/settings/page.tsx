@@ -1,6 +1,7 @@
 "use client";
 
 import { Skeleton } from "@/components/Skeleton";
+import { WaTemplates } from "@/components/WaTemplates";
 import { PlacementChip, type PlacementResult } from "@/components/Placement";
 import { whenText } from "@/components/feed";
 import { useEffect, useState } from "react";
@@ -192,7 +193,16 @@ export default function SettingsPage() {
       <div className="page-head">
         <div>
           <h1>Settings</h1>
-          <p>Connections, mailbox, what to fetch, and phone alerts.</p>
+          <p>WhatsApp messages, connections, what to fetch, and phone alerts.</p>
+        </div>
+      </div>
+
+      <div className="card" id="wa-messages" style={{ marginBottom: 16 }}>
+        <div className="card-h">
+          <h2>WhatsApp messages</h2>
+        </div>
+        <div className="card-b">
+          <WaTemplates />
         </div>
       </div>
 
