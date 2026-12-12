@@ -40,6 +40,16 @@ export async function markCleared(opts: {
      where source = $1 and cleared_at is null and source_seen_at >= $2::timestamptz - interval '2 hours' and source_seen_at < $3`,
     [source, prevAt, startedAt.toISOString()],
   );
+  // A list that shares under half its companies with the last read is a different list (a new edition, a new
+  // selection), not a list of payments: mark nothing. (Companies new on this list are left out of the count.)
+  if (!gone.length) return 0;
+  const lastAll = await q<{ n: string; kept: string }>(
+    `select count(*)::text as n, count(*) filter (where source_seen_at >= $3)::text as kept from leads
+     where source = $1 and created_at < $3 and source_seen_at >= $2::timestamptz - interval '2 hours'`,
+    [source, prevAt, startedAt.toISOString()],
+  );
+  const lastN = Number(lastAll[0]?.n ?? 0);
+  if (lastN && Number(lastAll[0]?.kept ?? 0) / lastN < 0.5) return 0;
   let marked = 0;
   for (const l of gone) {
     const before = Number(l.amount ?? 0);

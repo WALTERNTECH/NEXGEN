@@ -20,9 +20,18 @@ export const TAX_STATES = {
   wy: { label: "Wyoming (sales & use tax)", agency: "Wyoming Department of Revenue", page: "https://excise-tax-div.wyo.gov/general-administrative/delinquent-taxpayer-list" },
 } as const;
 export type TaxState = keyof typeof TAX_STATES;
+/**
+ * Lists where a company stays until it pays, so leaving the list means cleared. Delaware is not one: each quarter's PDF
+ * names a different set of businesses (none of the 95 on the 2026 list before were on the 2nd-quarter one).
+ */
+const STANDING_LISTS: TaxState[] = ["ca_ftb", "fl", "sd", "wy"];
 export const TAX_STATE_CODES = Object.keys(TAX_STATES) as TaxState[];
 
-const UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36" };
+const UA = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+};
 
 async function get(url: string) {
   const r = await fetch(url, { headers: UA, redirect: "follow", signal: AbortSignal.timeout(45_000), cache: "no-store" });
@@ -69,7 +78,7 @@ async function fetchRecords(code: TaxState): Promise<{ records: TaxRecord[]; fil
     }
     case "de": {
       const page = await (await get(TAX_STATES.de.page)).text();
-      const href = /href="([^"]*Business_List_[^"]*\.pdf)"/i.exec(page)?.[1];
+      const href = /href="([^"]*(?:Business|BUS)_List_[^"]*\.pdf)"/i.exec(page)?.[1];
       if (!href) throw new Error("Delaware business list link not found");
       const file = absolute(TAX_STATES.de.page, href);
       return { records: parseDelaware(await pdfItems(await (await get(file)).arrayBuffer()), today), file };
@@ -136,7 +145,7 @@ export async function importStateTaxes(): Promise<string> {
     const prev = state[due]?.error ? null : state[due];
     const startedAt = new Date();
     const added = await saveRows(rows, s.individual_min_amount);
-    const cleared = await markCleared({ source: `tax_${due}`, label: `${TAX_STATES[due].label} list`, all: records.map((r) => ({ key: toRow(due, r).key, amount: r.amount })), prevAt: prev?.at, prevRows: prev?.rows, rows: rows.length, startedAt });
+    const cleared = !STANDING_LISTS.includes(due) ? 0 : await markCleared({ source: `tax_${due}`, label: `${TAX_STATES[due].label} list`, all: records.map((r) => ({ key: toRow(due, r).key, amount: r.amount })), prevAt: prev?.at, prevRows: prev?.rows, rows: rows.length, startedAt });
     state[due] = { at: new Date().toISOString(), rows: rows.length, added };
     await setSetting("tax_states_status", state);
     await logRun("ingest", true, `Tax arrears — ${TAX_STATES[due].label}: ${records.length} listed, ${rows.length} owe at least $${s.tax_min_amount.toLocaleString()}, ${added} new queued for email search${cleared ? `, ${cleared} cleared since the last list` : ""}`, { file });
