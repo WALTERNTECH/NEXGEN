@@ -1,7 +1,7 @@
 import "server-only";
 import { getSetting, setSetting } from "./config";
 import { groupOfLead, keyOfLead, WA_LEAD_COLS, type WaLead } from "./whatsapp";
-import { NOTE_KEYS, type NoteKey } from "./noteKeys";
+import { DEFAULT_OPEN, enKey, fillOpening, NOTE_KEYS, openKey, type NoteKey, type OpeningVars } from "./noteKeys";
 
 /*
  * The WhatsApp message you send yourself, lead by lead, from your own WhatsApp.
@@ -13,9 +13,16 @@ import { NOTE_KEYS, type NoteKey } from "./noteKeys";
  */
 
 export type NoteLang = "en" | "pt";
-/** Your message per category (Settings), plus the older one-per-language text (en / pt) as a fallback. */
-export type Note = Record<NoteKey | NoteLang, string>;
-const ALL_KEYS: (NoteKey | NoteLang)[] = ["en", "pt", ...NOTE_KEYS.map((k) => k.key)];
+/**
+ * Your saved texts (Settings): per category the message (`tax_pt`), the opening template (`tax_pt.open`), and for
+ * Brazil your English drafts of both (`.en`). The older one-per-language texts (en / pt) remain as a fallback.
+ */
+export type Note = Record<string, string>;
+const ALL_KEYS: string[] = [
+  "en",
+  "pt",
+  ...NOTE_KEYS.flatMap((k) => [k.key, openKey(k.key), ...(k.lang === "pt" ? [enKey(k.key), enKey(openKey(k.key))] : [])]),
+];
 export type NoteLead = WaLead & {
   founder_title: string | null;
   biz_city: string | null;
@@ -30,17 +37,17 @@ export type NoteLead = WaLead & {
 export const NOTE_LEAD_COLS = `${WA_LEAD_COLS}, founder_title, biz_city, biz_state, cleared_at, cleared_kind, cleared_from, cleared_to, cleared_seen_last, urgency`;
 
 export async function getNote(): Promise<Note> {
-  const saved = (await getSetting<Partial<Note>>("wa_note")) ?? {};
-  return Object.fromEntries(ALL_KEYS.map((k) => [k, saved[k] ?? ""])) as Note;
+  const saved = (await getSetting<Note>("wa_note")) ?? {};
+  return Object.fromEntries(ALL_KEYS.map((k) => [k, saved[k] ?? ""]));
 }
-export async function saveNote(n: Partial<Note>, myName?: string) {
+export async function saveNote(n: Partial<Note>) {
   const cur = await getNote();
-  const t = (s: unknown) => String(s ?? "").replace(/\r\n/g, "\n").trim().slice(0, 2500);
-  const next = Object.fromEntries(ALL_KEYS.map((k) => [k, n[k] !== undefined ? t(n[k]) : cur[k]])) as Note;
+  const t = (s: unknown) => String(s ?? "").replace(/\r\n/g, "\n").trim().slice(0, 4000);
+  const next = Object.fromEntries(ALL_KEYS.map((k) => [k, n[k] !== undefined ? t(n[k]) : cur[k]]));
   await setSetting("wa_note", next);
-  if (myName !== undefined) await setSetting("wa_my_name", String(myName).trim().slice(0, 80));
   return next;
 }
+export const isNoteField = (k: string) => ALL_KEYS.includes(k);
 
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (m) => m.toUpperCase());
 const noParens = (s: string | null | undefined) => String(s ?? "").replace(/\s*\([^()]*\)\s*$/, "").trim();
@@ -92,9 +99,27 @@ function taxName(i: Insc) {
  * The opening: greeting, the company's situation, then where it stands — the step it has reached, what the creditor can
  * do next, and what not paying costs. In the lead's language (Portuguese for Brazil), naming no source.
  */
-export function situation(l: NoteLead): string {
+export function situation(l: NoteLead, note?: Note): string {
+  const key = noteKeyOf(l);
+  const tpl = (note?.[openKey(key)] ?? "").trim() || DEFAULT_OPEN[key];
+  return fillOpening(tpl, openingVars(l));
+}
+
+/** The pieces the opening template is filled with, for one lead (in its language). */
+export function openingVars(l: NoteLead): OpeningVars {
+  const f = facts(l);
+  const cut = f.indexOf("\n\n");
+  const first = titleCase((l.founder_first_name || (l.founder_full_name ?? "").split(" ")[0] || "").trim());
   const p = pressure(l);
-  return p ? `${facts(l)}\n\n${p}` : facts(l);
+  const [stage, ...rest] = p ? p.split("\n\n") : [""];
+  return {
+    first_name: first,
+    company: (l.dba || l.company_name).replace(/[.\s]+$/, ""),
+    amount: money(l.cleared_at ? l.cleared_from : l.debt_amount, l.currency) ?? money(l.tax_debt, l.currency) ?? "",
+    situation: cut >= 0 ? f.slice(cut + 2) : f,
+    stage: stage ?? "",
+    risk: rest.join("\n\n"),
+  };
 }
 
 /** "março de 2026" / "March 2026". */

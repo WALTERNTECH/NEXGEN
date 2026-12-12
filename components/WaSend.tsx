@@ -27,19 +27,18 @@ export type Target = {
   body: string | null;
   saved_at: string | null;
 };
-export type WaResp = { note: Record<string, string>; my_name: string; targets: Target[] };
+export type WaResp = { note: Record<string, string>; targets: Target[] };
 
 export const PLACEHOLDER: Record<Lang, string> = {
   en: "Type your message here — e.g. who you are, how you help companies in this situation, and what you'd like them to do (reply, or a short call).",
   pt: "Escreva aqui sua mensagem — por exemplo, quem você é, como ajuda empresas nessa situação e o que gostaria que fizessem (responder ou uma ligação rápida).",
 };
 
-/** The whole DM: opening, category message, your own lines, your name. */
-export const compose = (opening: string, tpl: string, body: string, name: string) => [opening, tpl, body, name].map((s) => (s ?? "").trim()).filter(Boolean).join("\n\n");
+/** The whole DM: opening, category message, your own lines. No signature. */
+export const compose = (opening: string, tpl: string, body: string) => [opening, tpl, body].map((s) => (s ?? "").trim()).filter(Boolean).join("\n\n");
 
 /** The DM for a lead: exactly what you saved for it, or else the opening from its record + its category's message. */
-export const leadMessage = (t: Target, name: string) =>
-  t.saved_at ? compose(t.opener ?? t.situation, t.tpl ?? "", t.body ?? "", name) : compose(t.situation, t.category_text, "", name);
+export const leadMessage = (t: Target) => (t.saved_at ? compose(t.opener ?? t.situation, t.tpl ?? "", t.body ?? "") : compose(t.situation, t.category_text, ""));
 
 export function chatLink(phone: string, text: string, mode: WaOpen) {
   const d = waNumber(phone);
@@ -77,16 +76,16 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
   }, [load]);
 
   const all = useMemo(() => data?.targets.filter((t) => t.phone) ?? [], [data]);
-  const ready = (t: Target) => Boolean(t.saved_at || t.category_text.trim());
+  const ready = (t: Target) => Boolean(t.saved_at || t.situation.trim());
   const queue = useMemo(() => all.filter(ready), [all]);
   const own = all.filter((t) => t.saved_at).length;
-  const missing = [...new Set(all.filter((t) => !ready(t)).map((t) => t.key))];
+  const missing = [...new Set(all.filter((t) => !t.saved_at && !t.category_text.trim()).map((t) => t.key))];
   const sample = queue.length ? queue[pick % queue.length] : null;
   const cur = queue[i];
 
   const open = () => {
     if (!cur?.phone) return;
-    const url = chatLink(cur.phone, leadMessage(cur, data!.my_name), mode);
+    const url = chatLink(cur.phone, leadMessage(cur), mode);
     if (mode === "app") window.location.href = url;
     else window.open(url, "nexgen-wa");
     setOpened(true);
@@ -138,8 +137,8 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
             </p>
             {missing.length > 0 && (
               <div className="notice" style={{ marginTop: 6 }}>
-                No message saved yet for: {missing.map((k) => NOTE_KEY_NAME[k]).join(", ")}. Those leads are left out until you save one in Settings, or a message on the
-                lead itself.
+                No message saved yet for: {missing.map((k) => NOTE_KEY_NAME[k]).join(", ")}. Those leads get the opening only, unless you save a message in Settings or a
+                DM on the lead itself.
               </div>
             )}
             {sample && (
@@ -155,7 +154,7 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
                   )}
                 </div>
                 <div className="wa-bubble" style={{ whiteSpace: "pre-wrap", maxHeight: 320, overflow: "auto" }}>
-                  {leadMessage(sample, data.my_name)}
+                  {leadMessage(sample)}
                 </div>
               </>
             )}
@@ -192,7 +191,7 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
                   </div>
                 </div>
                 <div className="wa-bubble" style={{ whiteSpace: "pre-wrap", maxHeight: 260, overflow: "auto" }}>
-                  {leadMessage(cur, data.my_name)}
+                  {leadMessage(cur)}
                 </div>
                 <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   <button className="btn primary" onClick={open} disabled={busy}>

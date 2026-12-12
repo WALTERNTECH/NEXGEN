@@ -23,7 +23,7 @@ export async function toPortuguese(text: string): Promise<{ text: string; via: s
           {
             role: "system",
             content:
-              "Translate the user's WhatsApp message into natural Brazilian Portuguese for a business owner. Keep the meaning, tone, line breaks, names and numbers. Reply with the translation only.",
+              "Translate the user's WhatsApp message into natural Brazilian Portuguese for a business owner. Keep the meaning, tone, line breaks, names and numbers, and keep every placeholder in curly braces such as {first_name} exactly as written. Reply with the translation only.",
           },
           { role: "user", content: t },
         ],

@@ -18,7 +18,6 @@ const ta = { width: "100%", resize: "vertical" as const, fontFamily: "inherit" }
 export function LeadMessage({ id, onSent }: { id: string; onSent?: () => void }) {
   const { toast } = useFeed();
   const [t, setT] = useState<Target | null>(null);
-  const [name, setName] = useState("");
   const [opener, setOpener] = useState("");
   const [tpl, setTpl] = useState("");
   const [body, setBody] = useState("");
@@ -32,7 +31,6 @@ export function LeadMessage({ id, onSent }: { id: string; onSent?: () => void })
           const x = r.targets[0];
           if (!x) return;
           setT(x);
-          setName(r.my_name);
           // Saved for this lead: exactly that. Not yet: the record's opening and the category's message.
           setOpener(x.saved_at ? (x.opener ?? x.situation) : x.situation);
           setTpl(x.saved_at ? (x.tpl ?? "") : x.category_text);
@@ -49,7 +47,7 @@ export function LeadMessage({ id, onSent }: { id: string; onSent?: () => void })
   const pt = t.lang === "pt";
   const same = (a: string | null, b: string) => (a ?? "").trim() === b.trim();
   const dirty = !t.saved_at || !same(t.opener ?? t.situation, opener) || !same(t.tpl, tpl) || !same(t.body, body);
-  const full = compose(opener, tpl, body, name);
+  const full = compose(opener, tpl, body);
   const recordMoved = Boolean(t.saved_at) && !same(t.opener, t.situation);
 
   const save = async () => {
@@ -156,7 +154,6 @@ export function LeadMessage({ id, onSent }: { id: string; onSent?: () => void })
 
       <div className="small" style={{ margin: "12px 0 4px" }}>
         <b>The full DM {t.person ? t.person.split(" ")[0] : "they"} will receive</b>
-        {name ? "" : " (add your name in Settings → WhatsApp messages to sign it)"}
       </div>
       <div className="wa-bubble" style={{ whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto" }}>
         {full}
