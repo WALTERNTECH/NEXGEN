@@ -5,13 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FeedProvider, useFeed } from "./feed";
 import { LeadDrawer } from "./LeadDrawer";
-import { IOverview, ILeads, ILogs, ISettings, ISearch, IRefresh } from "./icons";
+import { IOverview, ILeads, ILogs, ISettings, ISearch, IRefresh, ICheck } from "./icons";
 import { ago } from "./util";
 import { InstallButton } from "./Install";
 
 const NAV = [
   { href: "/", label: "Overview", icon: IOverview },
   { href: "/leads", label: "Leads", icon: ILeads, count: "unseen" as const },
+  { href: "/cleared", label: "Cleared", icon: ICheck },
   { href: "/logs", label: "Activity", icon: ILogs },
   { href: "/settings", label: "Settings", icon: ISettings },
 ];
@@ -83,7 +84,7 @@ function Frame({ children }: { children: React.ReactNode }) {
               onBlur={() => setSearchOpen(false)}
               onChange={(e) => {
                 setSearch(e.target.value);
-                if (!path.startsWith("/leads")) router.push("/leads");
+                if (!path.startsWith("/leads") && !path.startsWith("/cleared")) router.push("/leads");
               }}
             />
           </div>

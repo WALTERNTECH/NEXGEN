@@ -70,6 +70,8 @@ export interface Lead {
   cleared_to?: string | number | null;
   cleared_seen_last?: string | null;
   cleared_note?: string | null;
+  /** Brazil: the PGFN quarter in which the debt was first seen gone (2026_trimestre_02). */
+  cleared_to_quarter?: string | null;
   /** How close the record's stage is to a bank freeze, seizure or sale (lib/urgency.ts). */
   urgency?: number | null;
   owner_lookup_at?: string | null;
@@ -302,7 +304,33 @@ export function isNew(l: Lead) {
 }
 
 /** An amount in the lead's own currency: "$1,234" or "R$ 1.234,56". */
+/** US dollars per unit of each currency, from the dashboard feed (lib/fx.ts). */
+let FX: Record<string, number> = {};
+export function setFx(rates: Record<string, number> | null | undefined) {
+  if (rates) FX = rates;
+}
+/** An amount in US dollars (null when the rate isn't known yet). */
+export function toUsd(v: number | string | null | undefined, currency?: string | null): number | null {
+  const n = typeof v === "string" ? Number(v) : v;
+  if (n === null || n === undefined || !Number.isFinite(n)) return null;
+  const c = (currency ?? "USD").toUpperCase();
+  if (c === "USD") return n;
+  return FX[c] ? n * FX[c] : null;
+}
+
+/** On screen every amount is in US dollars; Brazilian ones are converted at the day's rate. */
 export function money(v: number | string | null | undefined, currency?: string | null) {
+  const n = typeof v === "string" ? Number(v) : v;
+  if (n === null || n === undefined || !Number.isFinite(n) || n <= 0) return null;
+  const c = (currency ?? "USD").toUpperCase();
+  if (c === "USD") return usd(n);
+  const d = toUsd(n, c);
+  if (d != null) return usd(Math.round(d * 100) / 100);
+  return moneyAsFiled(n, c);
+}
+
+/** The amount in the currency the record states it in (R$ for Brazil). */
+export function moneyAsFiled(v: number | string | null | undefined, currency?: string | null) {
   const n = typeof v === "string" ? Number(v) : v;
   if (n === null || n === undefined || !Number.isFinite(n) || n <= 0) return null;
   const c = (currency ?? "USD").toUpperCase();

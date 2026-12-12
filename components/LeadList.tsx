@@ -6,7 +6,7 @@ import { SendingSoon } from "./Checks";
 import { StagePills } from "./Standing";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
-import { canWhatsApp, phoneTag, placeOf, money, waLink, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
+import { canWhatsApp, phoneTag, placeOf, money, moneyAsFiled, waLink, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
 
 /** "Agreed to WhatsApp" — tick it when the person agrees on the call. Only these leads get WhatsApp Business messages. */
 export function AgreedBox({ l, onDone }: { l: Lead; onDone?: () => void }) {
@@ -98,18 +98,20 @@ export function ContactButtons({ l }: { l: Lead }) {
 
 function Money({ l }: { l: Lead }) {
   const total = money(l.debt_amount, l.currency);
+  const filed = (l.currency ?? "USD").toUpperCase() !== "USD" ? moneyAsFiled(l.debt_amount ?? l.tax_debt, l.currency) : null;
   const tax = money(l.tax_debt, l.currency);
   return (
     <>
       {total ? <b className="num">{total}</b> : l.liabilities_range ? <span className="num">{l.liabilities_range}</span> : <span className="muted">Not public yet</span>}
-      {tax && <div className="small num">Tax {tax}</div>}
+      {filed && <div className="small muted num" title="The amount as the record states it">{filed} on record</div>}
+      {tax && tax !== total && <div className="small num">Tax {tax}</div>}
       {!tax && l.creditor_summary && <div className="small" style={{ maxWidth: 170, whiteSpace: "normal" }}>{l.creditor_summary}</div>}
     </>
   );
 }
 
 /** One line: phone icon, the number (never broken across lines), and whose number it is. */
-function Phone({ l }: { l: Lead }) {
+export function Phone({ l }: { l: Lead }) {
   if (!l.direct_mobile) return null;
   const tag = phoneTag(l);
   const wa = canWhatsApp(l);
@@ -239,21 +241,9 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
   const plans = (feed?.sendPlans ?? []).filter((p) => p.queued > 0);
   const waiting = (feed?.waiting ?? []).filter((w) => w.queued > 0);
 
-  const wf = feed?.waitingFigures;
-  const wfCount = wf ? Number(wf.court) + Number(wf.debt) + Number(wf.tax) : 0;
-
   return (
     <>
       <SendingSoon list={feed?.soon ?? []} onDone={refresh} toast={toast} onOpen={(id) => openLead(id)} />
-      {wfCount > 0 && (
-        <div className="notice" style={{ marginBottom: 10 }}>
-          <b>No exact figures, no lead:</b> {wfCount} compan{wfCount === 1 ? "y has" : "ies have"} a contact but no exact amount in the record yet
-          {wf && Number(wf.court) ? ` (Courts ${wf.court}` : " ("}
-          {wf && Number(wf.debt) ? `${Number(wf.court) ? ", " : ""}Commercial Debt ${wf.debt}` : ""}
-          {wf && Number(wf.tax) ? `${Number(wf.court) || Number(wf.debt) ? ", " : ""}Tax ${wf.tax}` : ""}) — they stay out of the list and are never emailed until the
-          figures are read from the court filing. With a PACER login in Settings → Court documents, NEXGEN buys that one filing and reads them.
-        </div>
-      )}
       {waiting.map((w) => (
         <div className="notice" style={{ marginBottom: 10 }} key={w.category}>
           <b>
@@ -368,6 +358,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="co">{l.company_name}</div>
                   <div className="small muted">{placeOf(l)}</div>
+                  <StagePills l={l} />
                   <div className="small">
                     <span className="cat" style={{ marginRight: 6 }}>
                       <i style={{ background: GROUP_COLOR[groupOf(l)] }} />

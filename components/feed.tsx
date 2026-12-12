@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, type Lead, type Category } from "./util";
+import { api, setFx, type Lead, type Category } from "./util";
 
 export interface SendPlan {
   email: string;
@@ -37,11 +37,13 @@ export interface SoonEmail {
 }
 
 export interface Feed {
+  /** US dollars per unit of currency (BRL), for showing amounts in dollars. */
+  fx?: Record<string, number> | null;
   wa?: { template: string | null; my_name: string };
   sendPlans?: SendPlan[];
   soon?: SoonEmail[];
   placement?: import("./Placement").PlacementResult[];
-  waitingFigures?: { court: number; debt: number; tax: number } | null;
+  cleared?: { n: number | string; unseen: number | string } | null;
   waiting?: { category: string; assigned: string | null; queued: number }[];
   now: string;
   leads: Lead[];
@@ -180,6 +182,7 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
         }
       }
       known.current = ids;
+      setFx(f.fx ?? null);
       setFeed(f);
       setError(null);
       setUpdatedAt(Date.now());

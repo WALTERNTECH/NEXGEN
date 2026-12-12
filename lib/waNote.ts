@@ -24,8 +24,10 @@ export type NoteLead = WaLead & {
   cleared_kind?: string | null;
   cleared_from?: string | number | null;
   cleared_to?: string | number | null;
+  cleared_seen_last?: string | null;
+  urgency?: number | null;
 };
-export const NOTE_LEAD_COLS = `${WA_LEAD_COLS}, founder_title, biz_city, biz_state, cleared_at, cleared_kind, cleared_from, cleared_to`;
+export const NOTE_LEAD_COLS = `${WA_LEAD_COLS}, founder_title, biz_city, biz_state, cleared_at, cleared_kind, cleared_from, cleared_to, cleared_seen_last, urgency`;
 
 export async function getNote(): Promise<Note> {
   return { en: "", pt: "", ...((await getSetting<Partial<Note>>("wa_note")) ?? {}) };
@@ -72,8 +74,81 @@ function taxName(i: Insc) {
   return r && r.length <= 40 ? r : "tributos federais";
 }
 
-/** The opening: greeting and the company's situation, in the lead's language, naming no source. */
+/**
+ * The opening: greeting, the company's situation, then where it stands — the step it has reached, what the creditor can
+ * do next, and what not paying costs. In the lead's language (Portuguese for Brazil), naming no source.
+ */
 export function situation(l: NoteLead): string {
+  const p = pressure(l);
+  return p ? `${facts(l)}\n\n${p}` : facts(l);
+}
+
+/** "março de 2026" / "March 2026". */
+function monthOf(d: string | null | undefined, lang: NoteLang) {
+  if (!d) return null;
+  const t = new Date(`${String(d).slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(t.getTime())) return null;
+  return t.toLocaleDateString(lang === "pt" ? "pt-BR" : "en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+/** When a cleared debt left the record: between the last time it was seen owed and the first time it was seen gone. */
+function clearedWhen(l: NoteLead, lang: NoteLang) {
+  const raw = (l.raw ?? {}) as { cleared?: { to_quarter?: string } };
+  const q = raw.cleared?.to_quarter;
+  const end = q ? `${q.slice(0, 4)}-${["03-31", "06-30", "09-30", "12-31"][Number(q.slice(-2)) - 1]}` : l.cleared_at;
+  const a = monthOf(l.cleared_seen_last, lang);
+  const b = monthOf(end, lang);
+  if (!a || !b) return "";
+  if (a === b) return lang === "pt" ? ` em ${a}` : ` in ${a}`;
+  return lang === "pt" ? ` entre ${a} e ${b}` : ` between ${a} and ${b}`;
+}
+
+/** Brazil: the step the debt has reached (lib/urgency.ts scores) and what comes next. */
+const PT_STAGE: Record<number, string> = {
+  100: "Os bens penhorados da empresa já estão com leilão (hasta pública) designado. Se nada for feito antes da data, eles serão vendidos.",
+  95: "A falência da empresa já foi decretada, e os bens passam a responder pela dívida.",
+  92: "Bens da empresa já foram penhorados. O próximo passo é a designação de leilão para vendê-los.",
+  90: "A PGFN já pediu a penhora de bens da empresa: as contas bancárias podem ser bloqueadas pelo SISBAJUD e bens penhorados a qualquer momento.",
+  80: "A empresa já foi citada na execução fiscal. Sem pagamento ou garantia, o próximo passo é o bloqueio das contas bancárias pelo SISBAJUD e a penhora de bens, e isso pode acontecer a qualquer momento.",
+  68: "O parcelamento foi rescindido: o valor total voltou para cobrança e a execução fiscal segue, com risco de bloqueio de contas e penhora de bens.",
+  65: "A empresa está discutindo a cobrança na Justiça. Se a decisão for desfavorável, a penhora de bens e o bloqueio das contas vêm em seguida.",
+  60: "Com a execução fiscal em andamento, o próximo passo é a citação e, sem pagamento ou garantia em 5 dias, o bloqueio das contas pelo SISBAJUD e a penhora de bens.",
+  55: "Esses débitos estão sendo preparados para execução fiscal. Depois do ajuizamento vêm a citação, o bloqueio das contas e a penhora de bens.",
+  50: "Os débitos já foram protestados em cartório, o que restringe o crédito da empresa, e a execução fiscal é o próximo passo.",
+  20: "O próximo passo da PGFN é ajuizar a execução fiscal, e depois dela vêm o bloqueio das contas pelo SISBAJUD e a penhora de bens.",
+  12: "Há uma negociação em andamento. Se ela não for concluída ou for rescindida, a cobrança volta com bloqueio de contas e penhora de bens.",
+  10: "A cobrança está suspensa por enquanto, mas pode ser retomada a qualquer momento.",
+};
+
+/** Where the debt stands and what not paying costs. Empty for a cleared debt. */
+function pressure(l: NoteLead): string {
+  if (l.cleared_at) return "";
+  const raw = (l.raw ?? {}) as { in_court?: boolean; corresponsaveis?: string[]; bank?: string };
+  if (langOf(l) === "pt") {
+    const stage = PT_STAGE[Number(l.urgency)] ?? PT_STAGE[raw.in_court ? 60 : 20];
+    const partners = (raw.corresponsaveis ?? []).length > 0;
+    const risk = `Enquanto a dívida estiver ativa, a empresa fica sem certidão negativa (CND), o que trava crédito, licitações e contratos${
+      partners ? ", e há sócios já incluídos como corresponsáveis, o que coloca o patrimônio pessoal deles em risco" : ""
+    }. E o valor continua crescendo com juros e multa.`;
+    return `${stage}\n\n${risk}`;
+  }
+  const src = String(l.source ?? "");
+  if (src.startsWith("apify_ny"))
+    return "A tax warrant works like a court judgment: the state can levy the company's bank accounts and garnish what it is owed at any time, without another notice. It also stays on the company's credit record until it is paid.";
+  if (src === "apify_fl_ftl")
+    return "With a federal tax lien in place, the IRS's next step is a levy: freezing the company's bank accounts and seizing its receivables. The lien also attaches to everything the company owns and shows up to every lender and supplier until it is released.";
+  if (src === "cdtfa")
+    return "With the lien in place, the state can levy the company's bank accounts, take its receivables and revoke its seller's permit. Penalties and interest keep adding up every month it stays open.";
+  if (src.startsWith("tax_"))
+    return "At this stage the state can levy the company's bank accounts, garnish its receivables and suspend its licenses until the balance is cleared. Penalties and interest keep adding up every month it stays open.";
+  if (src === "sba")
+    return "Once a loan is charged off, the balance goes to the U.S. Treasury for collection: federal payments and tax refunds can be offset, receivables garnished, and collection fees are added on top. The owners who signed personal guarantees can be pursued personally.";
+  if (src === "courtlistener")
+    return "If the court enters a judgment, the creditor can garnish the company's bank accounts and put liens on its property, while legal fees and interest keep growing.";
+  return "";
+}
+
+/** The company's situation, in the lead's language, naming no source. */
+function facts(l: NoteLead): string {
   const lang = langOf(l);
   const first = titleCase((l.founder_first_name || (l.founder_full_name ?? "").split(" ")[0] || "").trim());
   // Without a trailing full stop ("Inc."), so a sentence never ends in "..".
@@ -107,13 +182,14 @@ export function situation(l: NoteLead): string {
       parts[0] = `Escrevo sobre a ${company}. Pelo que acompanhei, a empresa tinha ${before} em débitos com a União inscritos em dívida ativa`;
       parts[3] = oldest && latest && oldest !== latest ? `, de ${oldest} a ${latest}` : latest ? `, desde ${latest}` : "";
       const after = l.cleared_kind === "paid_down" && money(l.cleared_to, "BRL");
+      const when = clearedWhen(l, "pt");
       const end = after
-        ? `, e reduziu esse valor para ${after}.`
+        ? `, e${when ? `,${when},` : ""} reduziu esse valor para ${after}.`
         : how === "installments" || l.cleared_kind === "in_plan"
-          ? ", e esses débitos foram parcelados."
+          ? `, e${when ? `,${when},` : ""} esses débitos foram parcelados.`
           : how === "suspended"
-            ? ", e a cobrança desses débitos foi suspensa."
-            : ", e esses débitos foram regularizados.";
+            ? `, e${when ? `,${when},` : ""} a cobrança desses débitos foi suspensa.`
+            : `, e${when ? `,${when},` : ""} esses débitos foram regularizados.`;
       return `${hi}\n\n${parts.join("")}${end}`;
     }
     let text = parts.join("");
@@ -130,7 +206,7 @@ export function situation(l: NoteLead): string {
     // Cleared debts come from the state tax lists (US).
     const after = l.cleared_kind === "paid_down" ? money(l.cleared_to, l.currency) : null;
     const done = after ? `paid it down to ${after}` : l.cleared_kind === "in_plan" ? "put it on a payment plan" : "cleared it";
-    return `${hi}\n\nI'm reaching out about ${company}. I understand the company had ${before ?? "a balance"} in unpaid state taxes${date ? ` from ${date}` : ""}, and has since ${done}.`;
+    return `${hi}\n\nI'm reaching out about ${company}. I understand the company had ${before ?? "a balance"} in unpaid state taxes${date ? ` from ${date}` : ""}, and has since ${done}${clearedWhen(l, "en") ? ` (${clearedWhen(l, "en").trim()})` : ""}.`;
   }
   if (key === "debt_en") {
     const loan = raw.bank ? `the company's SBA loan with ${raw.bank}` : "the company's SBA loan";

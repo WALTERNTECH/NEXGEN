@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   const limit = Math.min(500, Math.max(1, Number(u.get("limit")) || 100));
   const offset = Math.max(0, Number(u.get("offset")) || 0);
   const ids = u.get("ids"); // for the run modals: every matching lead's id
-  const { params, filtered, inKind, shown, order } = await viewWhere(u);
+  const { params, base, filtered, inKind, shown, order, cleared } = await viewWhere(u);
 
   if (ids) {
     // ids=check: mobiles not yet checked on WhatsApp (for the check run); otherwise mobiles not yet contacted.
@@ -27,6 +27,32 @@ export async function GET(req: Request) {
   if (u.get("rows") === "1") {
     const leads = await q(`select ${LEAD_COLS} from leads where ${shown} order by ${order} limit ${limit} offset ${offset}`, params);
     return json({ leads, offset });
+  }
+
+  // The Cleared page: how many were cleared each way, and how much was cleared, per currency.
+  if (cleared) {
+    const [leads, how, sums] = await Promise.all([
+      q(`select ${LEAD_COLS} from leads where ${shown} order by ${order} limit ${limit} offset ${offset}`, params),
+      one<Record<string, string>>(
+        `select count(*) as "all", count(*) filter (where cleared_kind = 'paid_off') as paid_off, count(*) filter (where cleared_kind = 'in_plan') as in_plan,
+                count(*) filter (where cleared_kind = 'paid_down') as paid_down from leads where ${base}`,
+        params,
+      ),
+      q<{ currency: string; before: string; now: string; n: string }>(
+        `select coalesce(currency, 'USD') as currency, sum(coalesce(cleared_from, 0)) as before,
+                sum(case when cleared_kind = 'paid_down' then coalesce(cleared_to, 0) else 0 end) as now, count(*) as n
+         from leads where ${shown} group by 1`,
+        params,
+      ),
+    ]);
+    const total = sums.reduce((s, r) => s + Number(r.n), 0);
+    return json({
+      leads,
+      total,
+      counts: Object.fromEntries(Object.entries(how ?? {}).map(([k, v]) => [k, Number(v)])),
+      before: Object.fromEntries(sums.map((r) => [r.currency, Number(r.before)])),
+      now: Object.fromEntries(sums.map((r) => [r.currency, Number(r.now)])),
+    });
   }
 
   const [leads, counts, kinds, sums, roles] = await Promise.all([

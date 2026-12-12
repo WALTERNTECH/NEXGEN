@@ -8,9 +8,10 @@ import { URGENT_MIN } from "./urgency";
  * browser at once.
  */
 
-/** A lead NEXGEN shows: tax or commercial debt, exact figures, and a number from a government record. */
+/** A lead NEXGEN shows: tax or commercial debt, an exact amount owed, and a number from a government record. */
 export function completeWhere(individualMin: number) {
-  const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0) or auto_email_sent or replied_at is not null)`;
+  // No exact figure on the record, no lead.
+  const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0))`;
   const GOV_OWNER = `(phone_source in (${GOV_PHONE_SOURCES.map((s) => `'${s}'`).join(",")}) and phone_owner_match in ('CONFIRMED','OFFICIAL'))`;
   return `category in ('tax', 'debt') and direct_mobile is not null and ${GOV_OWNER} and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(individualMin) || 5000})`;
 }
@@ -18,12 +19,11 @@ export function completeWhere(individualMin: number) {
 /** Taken to court to be collected: a lawsuit, or Brazil's execução fiscal. */
 export const IN_COURT = `(coalesce(source, '') = 'courtlistener' or coalesce((raw->>'in_court')::boolean, false))`;
 
-/** Still owed, by kind; "cleared" holds the companies whose debt left the record (paid off, or paid down). */
+/** Leads (still owed), by kind. Companies that cleared their debt are not leads: they have their own page. */
 export const GROUP_SQL: Record<string, string> = {
-  tax: `(cleared_at is null and category = 'tax' and not ${IN_COURT})`,
-  debt: `(cleared_at is null and category = 'debt' and not ${IN_COURT})`,
-  suit: `(cleared_at is null and ${IN_COURT})`,
-  cleared: `cleared_at is not null`,
+  tax: `(category = 'tax' and not ${IN_COURT})`,
+  debt: `(category = 'debt' and not ${IN_COURT})`,
+  suit: IN_COURT,
 };
 export const KIND_SQL: Record<string, string> = {
   warrant: `source like 'apify_ny%'`,
@@ -43,8 +43,12 @@ export const FILTER_SQL: Record<string, string> = {
   // Mobiles not checked yet (landlines, VoIP and toll-free numbers are never sent to the checker: they'd use up credit).
   wa_unchecked: `wa_present is null and direct_mobile is not null and coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   not_on_whatsapp: `wa_present is false`,
-  // Closest to a bank freeze, seizure or sale (lib/urgency.ts); listed most urgent first.
-  urgent: `cleared_at is null and coalesce(urgency, 0) >= ${URGENT_MIN}`,
+  // Closest to a bank freeze, seizure or sale (lib/urgency.ts).
+  urgent: `coalesce(urgency, 0) >= ${URGENT_MIN}`,
+  // On the Cleared page: how the debt was cleared.
+  paid_off: `cleared_kind = 'paid_off'`,
+  in_plan: `cleared_kind = 'in_plan'`,
+  paid_down: `cleared_kind = 'paid_down'`,
   whatsapp: `coalesce(lower(phone_line_type), '') not in ('landline','voip','tollfree','invalid')`,
   us: `coalesce(country, 'US') = 'US'`,
   br: `country = 'BR'`,
@@ -61,8 +65,11 @@ export const ROLE_SQL: Record<string, string> = {
   other: `phone_owner_match <> 'CONFIRMED' and coalesce(founder_title, '') !~* '${CEO_RE}' and coalesce(founder_title, '') !~* '${OFFICER_RE}'`,
 };
 
+/** Cleared companies: the largest debt cleared first. */
+export const CLEARED_ORDER = `coalesce(cleared_from, 0) desc, id`;
+
 /** Newest record first; lists that publish no date per company go after dated records. */
-/** The urgent view: nearest to the next enforcement step, then the most owed. */
+/** Leads: nearest to a bank freeze, seizure or sale first, then the most owed. */
 export const URGENT_ORDER = `coalesce(urgency, 0) desc, coalesce(nullif(debt_amount, 0), tax_debt, 0) desc, id`;
 
 export const LEAD_ORDER = `(case when source in ('tax_fl','tax_de','tax_sd','tax_wy') then null else filing_date end) desc nulls last, filing_date desc nulls last, created_at desc, id`;
@@ -79,17 +86,21 @@ export async function viewWhere(u: URLSearchParams) {
   const role = u.get("role") ?? "all";
   const term = (u.get("q") ?? "").trim().slice(0, 100);
   const params: unknown[] = [];
-  const conds = [completeWhere(st.individual_min_amount)];
-  if (FILTER_SQL[filter]) conds.push(FILTER_SQL[filter]);
+  // view=cleared: the Cleared page; anything else is Leads (still owed).
+  const cleared = u.get("view") === "cleared";
+  const conds = [completeWhere(st.individual_min_amount), cleared ? "cleared_at is not null" : "cleared_at is null"];
   if (term) {
     params.push(`%${term.replace(/[%_\\]/g, (m) => `\\${m}`)}%`);
     const p = `$${params.length}`;
     conds.push(`(company_name ilike ${p} or dba ilike ${p} or founder_full_name ilike ${p} or direct_mobile ilike ${p} or case_number ilike ${p} or case_name ilike ${p} or court_name ilike ${p} or raw->>'cnpj_fmt' ilike ${p})`);
   }
+  // Before the filter chip: what the chip counts are counted over.
+  const base = conds.join(" and ");
+  if (FILTER_SQL[filter]) conds.push(FILTER_SQL[filter]);
   const filtered = conds.join(" and ");
   const inGroup = GROUP_SQL[group] ? `${filtered} and ${GROUP_SQL[group]}` : filtered;
   const inKind = group === "tax" && KIND_SQL[kind] ? `${inGroup} and ${KIND_SQL[kind]}` : inGroup;
   const shown = ROLE_SQL[role] ? `${inKind} and (${ROLE_SQL[role]})` : inKind;
-  const order = filter === "urgent" || u.get("sort") === "urgency" ? URGENT_ORDER : LEAD_ORDER;
-  return { params, filtered, inKind, shown, order };
+  const order = cleared ? CLEARED_ORDER : u.get("sort") === "newest" ? LEAD_ORDER : URGENT_ORDER;
+  return { params, base, filtered, inKind, shown, order, cleared };
 }

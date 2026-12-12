@@ -1,7 +1,23 @@
 "use client";
 
 import { urgencyStage } from "@/lib/urgency";
-import { fmtDate, money, type Lead } from "./util";
+import { fmtDate, money, moneyAsFiled, type Lead } from "./util";
+
+/** The record's own amount (R$ for Brazil) beside the dollar figure. */
+const both = (v: number | string | null | undefined, c?: string | null) => {
+  const d = money(v, c);
+  const f = (c ?? "USD").toUpperCase() !== "USD" ? moneyAsFiled(v, c) : null;
+  return d && f && f !== d ? `${d} (${f})` : d;
+};
+
+/** When the debt was cleared: after the last list that still had it, by the first list without it. */
+export function clearedWhen(l: Lead): string | null {
+  const q = l.cleared_to_quarter;
+  const end = q ? `${q.slice(0, 4)}-${["03-31", "06-30", "09-30", "12-31"][Number(q.slice(-2)) - 1]}` : l.cleared_at;
+  if (!end) return null;
+  if (!l.cleared_seen_last) return `by ${fmtDate(end, true)}`;
+  return `between ${fmtDate(l.cleared_seen_last, true)} and ${fmtDate(end, true)}`;
+}
 
 /** In a lead row: "Cleared" / "Paid down", or the enforcement stage when it's close. */
 export function StagePills({ l }: { l: Lead }) {
@@ -14,20 +30,22 @@ export function StagePills({ l }: { l: Lead }) {
     );
   }
   const s = urgencyStage(l.urgency);
-  if (!s || s.score < 50) return null;
+  if (!s) return null;
   return (
-    <span className={`pill ${s.tone}`} title={`Next: ${s.next}`}>
-      {s.label}
-    </span>
+    <div className="stage">
+      <span className={`pill ${s.tone}`}>{s.label}</span>
+      <div className="small">Next: {s.next}</div>
+    </div>
   );
 }
 
 /** In the lead drawer: what happened to a cleared debt, or how close the next enforcement step is. */
 export function StandingCard({ l }: { l: Lead }) {
   if (l.cleared_at) {
-    const before = money(l.cleared_from, l.currency);
-    const after = l.cleared_kind === "paid_down" ? money(l.cleared_to, l.currency) : null;
-    const paid = l.cleared_kind === "paid_down" ? money(Number(l.cleared_from) - Number(l.cleared_to), l.currency) : before;
+    const before = both(l.cleared_from, l.currency);
+    const after = l.cleared_kind === "paid_down" ? both(l.cleared_to, l.currency) : null;
+    const paid = l.cleared_kind === "paid_down" ? both(Number(l.cleared_from) - Number(l.cleared_to), l.currency) : before;
+    const when = clearedWhen(l);
     return (
       <div className="card" style={{ padding: 14, borderColor: "var(--good)" }}>
         <div className="section-t" style={{ margin: 0 }}>
@@ -50,6 +68,12 @@ export function StandingCard({ l }: { l: Lead }) {
               <tr>
                 <td className="muted">{l.cleared_kind === "paid_down" ? "Paid" : l.cleared_kind === "in_plan" ? "Moved to a plan" : "Cleared"}</td>
                 <td className="num">{paid}</td>
+              </tr>
+            )}
+            {when && (
+              <tr>
+                <td className="muted">When</td>
+                <td>Cleared {when}</td>
               </tr>
             )}
             {l.cleared_seen_last && (

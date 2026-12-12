@@ -64,14 +64,15 @@ async function download(url, file, auth) {
   // Already downloaded in full (e.g. by the parallel prefetch, or an earlier run)? Use it.
   const size = await remoteSize(url, auth);
   if (size && existsSync(path) && statSync(path).size === size) return path;
-  for (let i = 1; i <= 5; i++) {
+  // Government servers drop connections and sometimes vanish for minutes: keep resuming for about 20 minutes.
+  for (let i = 1; i <= 12; i++) {
     try {
       await run("curl", ["-sS", "-L", "--fail", "-C", "-", "--retry", "5", "--retry-delay", "10", ...(auth ? ["-u", `${auth}:`] : []), "-o", path, url]);
       return path;
     } catch (e) {
       log(`download ${file} attempt ${i} failed: ${e.message}`);
-      if (i === 5) throw e;
-      await new Promise((r) => setTimeout(r, 15_000 * i));
+      if (i === 12) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(15_000 * i, 120_000)));
     }
   }
 }

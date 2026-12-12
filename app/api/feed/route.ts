@@ -8,6 +8,8 @@ import { tick } from "@/lib/pipeline";
 import { json } from "../_util";
 import { LEAD_COLS } from "@/lib/leads";
 import { GOV_PHONE_SOURCES } from "@/lib/phones";
+import { getFx } from "@/lib/fx";
+import { URGENT_ORDER } from "@/lib/leadQuery";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,8 +17,8 @@ export const maxDuration = 60;
 export async function GET() {
   const st = await getSettings();
   // A complete lead: a company (or an individual owing at least the minimum) with a verified email.
-  // Strict: no exact figures, no lead. (Leads already emailed stay visible for their history.)
-  const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0) or auto_email_sent or replied_at is not null)`;
+  // Strict: no exact figures, no lead.
+  const FIGURES = `(coalesce(debt_amount, 0) > 0 or (category = 'tax' and coalesce(tax_debt, 0) > 0))`;
   // A lead with a phone number is shown only when the number came from a GOVERNMENT filing the company made itself
   // (US DOT FMCSA register, CMS NPI Registry) that names this person beside it, AND the person is proven to work at
   // the company and to be its owner/officer. Anything else is removed from the list. Leads with no number stay.
@@ -27,10 +29,12 @@ export async function GET() {
   const GOV_OWNER = `(phone_source in (${GOV_PHONE_SOURCES.map((s) => `'${s}'`).join(",")}) and phone_owner_match in ('CONFIRMED','OFFICIAL'))`;
   void PROVEN_PHONE;
   // Only leads with a number from an official government record qualify. (Email is no longer used.)
-  const COMPLETE = `category in ('tax', 'debt') and direct_mobile is not null and ${GOV_OWNER} and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
+  // Leads still owe; companies that cleared their debt are counted on their own (the Cleared page).
+  const SHOWN = `category in ('tax', 'debt') and direct_mobile is not null and ${GOV_OWNER} and ${FIGURES} and (not is_individual or coalesce(debt_amount, 0) >= ${Number(st.individual_min_amount) || 5000})`;
+  const COMPLETE = `${SHOWN} and cleared_at is null`;
   const IN_COURT = `(coalesce(source, '') = 'courtlistener' or coalesce((raw->>'in_court')::boolean, false))`;
   const [leads, stats, perDay, sentPerDay, s, lastTick, lastIngest, subs, queue, unread] = await Promise.all([
-    q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by (case when source in ('tax_fl','tax_de','tax_sd','tax_wy') then null else filing_date end) desc nulls last, filing_date desc nulls last, created_at desc limit 60`),
+    q(`select ${LEAD_COLS} from leads where ${COMPLETE} order by ${URGENT_ORDER} limit 60`),
     one(`select count(*) as total,
            count(*) filter (where created_at > now() - interval '7 days' and not is_historical_backfill) as total_7d,
            count(*) filter (where is_historical_backfill) as backfill,
@@ -103,10 +107,8 @@ export async function GET() {
       `select e.id, e.lead_id, e.kind, e.recipient_email, e.sender_email, e.send_at, e.origin, l.company_name, l.category
        from email_log e join leads l on l.id = e.lead_id where e.status = 'scheduled' order by e.send_at`,
     ),
-    waitingFigures: await one(
-      `select count(*) filter (where category = 'court') as court, count(*) filter (where category = 'debt') as debt, count(*) filter (where category = 'tax') as tax
-       from leads where direct_email is not null and not ${FIGURES}`,
-    ),
+    fx: await getFx().then((f) => (f ? { BRL: f.BRL } : null)),
+    cleared: await one(`select count(*) as n, count(*) filter (where seen_at is null) as unseen from leads where ${SHOWN} and cleared_at is not null`),
     leads,
     stats: { ...stats, ...queue, ...(wa ?? {}), unread_replies: unread?.n ?? 0 },
     perDay,

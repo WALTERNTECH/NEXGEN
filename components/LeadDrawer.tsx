@@ -8,6 +8,7 @@ import { ContactedBox } from "./LeadList";
 import { StandingCard } from "./Standing";
 import { waCheckLink } from "./util";
 import { waLink, waMessage } from "./util";
+import { LeadMessage } from "./LeadMessage";
 import { IX, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
 import { canWhatsApp, placeOf, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
 import { money } from "./util";
@@ -219,6 +220,8 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
               </div>
             )}
           </div>
+
+          {l.direct_mobile && <LeadMessage id={l.id} onSent={load} />}
 
           <Story l={l as StoryLead} timeline={d.timeline ?? []} />
 

@@ -7,18 +7,20 @@ import { IWhatsApp, IX } from "./icons";
 import { api, prettyPhone, setWaOpenMode, waNumber, waOpenMode, WA_OPEN_LABEL, type WaOpen } from "./util";
 
 type Lang = "en" | "pt";
-type Target = { id: string; company: string; person: string | null; phone: string | null; lang: Lang; situation: string };
-type Resp = { note: Record<Lang, string>; my_name: string; targets: Target[] };
+/** One lead: the opening written from its record, and the message you saved for it (opener/body), if any. */
+export type Target = { id: string; company: string; person: string | null; phone: string | null; lang: Lang; situation: string; opener: string | null; body: string | null; saved_at: string | null };
+export type WaResp = { note: Record<Lang, string>; my_name: string; targets: Target[] };
+type Resp = WaResp;
 
 const LANG_NAME: Record<Lang, string> = { en: "English — US companies", pt: "Português — empresas do Brasil" };
-const PLACEHOLDER: Record<Lang, string> = {
+export const PLACEHOLDER: Record<Lang, string> = {
   en: "Type your message here — e.g. who you are, how you help companies in this situation, and what you'd like them to do (reply, or a short call).",
   pt: "Escreva aqui sua mensagem — por exemplo, quem você é, como ajuda empresas nessa situação e o que gostaria que fizessem (responder ou uma ligação rápida).",
 };
 
-const compose = (sit: string, text: string, name: string) => [sit, text.trim(), name.trim()].filter(Boolean).join("\n\n");
+export const compose = (sit: string, text: string, name: string) => [sit, text.trim(), name.trim()].filter(Boolean).join("\n\n");
 
-function chatLink(phone: string, text: string, mode: WaOpen) {
+export function chatLink(phone: string, text: string, mode: WaOpen) {
   const d = waNumber(phone);
   const t = encodeURIComponent(text);
   if (mode === "app") return `whatsapp://send?phone=${d}&text=${t}`;
@@ -67,7 +69,7 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
   const sample = samples.length ? samples[pick % samples.length] : null;
   const dirty = Boolean(data) && (draft.en !== data!.note.en || draft.pt !== data!.note.pt || name !== data!.my_name);
   // Only leads whose language has a saved message can be sent.
-  const queue = useMemo(() => (data?.targets ?? []).filter((t) => data!.note[t.lang].trim() && t.phone), [data]);
+  const queue = useMemo(() => (data?.targets ?? []).filter((t) => t.phone && (t.body ?? data!.note[t.lang]).trim()), [data]);
   const cur = queue[i];
 
   const save = async () => {
@@ -83,7 +85,21 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
     }
   };
 
-  const message = (t: Target) => compose(t.situation, data!.note[t.lang], data!.my_name);
+  const message = (t: Target) => compose(t.opener ?? t.situation, t.body ?? data!.note[t.lang], data!.my_name);
+  const ownSaved = (data?.targets ?? []).filter((t) => t.saved_at).length;
+  const translate = async () => {
+    if (!draft.pt.trim()) return;
+    setBusy(true);
+    try {
+      const r = await api<{ text: string; via: string }>("/api/wa-note", { method: "POST", json: { action: "translate", text: draft.pt } });
+      setDraft({ ...draft, pt: r.text });
+      toast(`Translated to Portuguese (${r.via}) — read it over, then save`);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
   const open = () => {
     if (!cur?.phone) return;
     const url = chatLink(cur.phone, message(cur), mode);
@@ -131,7 +147,8 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
             <p className="small" style={{ marginTop: 8 }}>
               {data.targets.length.toLocaleString()} lead{data.targets.length === 1 ? "" : "s"} in this view are on WhatsApp and not contacted yet ({byLang.pt.length} in Brazil,{" "}
               {byLang.en.length} in the US). Each message opens with that company&apos;s own situation — filled in for every lead, without naming where it comes from — then your
-              text below it, then your name.
+              text below it, then your name. Brazilian leads get the whole message in Portuguese.
+              {ownSaved ? ` ${ownSaved} lead${ownSaved === 1 ? " has" : "s have"} a message you saved for that lead alone — they get that one.` : ""} To write one lead&apos;s own message, open the lead.
             </p>
             <div className="chips" style={{ margin: "8px 0" }}>
               {(["pt", "en"] as const).map((k) => (
@@ -153,7 +170,7 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
               )}
             </div>
             <div className="wa-bubble" style={{ whiteSpace: "pre-wrap", opacity: 0.9 }}>
-              {sample ? sample.situation : lang === "pt" ? "Nenhum lead em português nesta visão." : "No US leads in this view."}
+              {sample ? sample.opener ?? sample.situation : lang === "pt" ? "Nenhum lead em português nesta visão." : "No US leads in this view."}
             </div>
 
             <label className="small" style={{ display: "block", margin: "10px 0 4px" }}>
@@ -167,6 +184,11 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
               onChange={(e) => setDraft({ ...draft, [lang]: e.target.value })}
               style={{ width: "100%", resize: "vertical", fontFamily: "inherit" }}
             />
+            {lang === "pt" && (
+              <button className="btn sm ghost" disabled={busy || !draft.pt.trim()} onClick={translate} style={{ marginTop: 4 }} title="Typed it in English? This puts your text into Portuguese. Only your text is sent to the translator.">
+                Translate my text to Portuguese
+              </button>
+            )}
             <div className="row" style={{ gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
               <label className="small" htmlFor="wa-name">
                 Your name
@@ -180,7 +202,7 @@ export function WaSend({ view, onClose }: { view: string; onClose: () => void })
                   <b>What {sample.person ? sample.person.split(" ")[0] : "they"} will receive</b>
                 </div>
                 <div className="wa-bubble" style={{ whiteSpace: "pre-wrap" }}>
-                  {compose(sample.situation, draft[lang], name)}
+                  {compose(sample.opener ?? sample.situation, sample.body ?? draft[lang], name)}
                 </div>
               </>
             )}

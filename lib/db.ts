@@ -307,6 +307,10 @@ alter table leads add column if not exists cleared_note text;
 alter table leads add column if not exists urgency smallint;
 alter table leads add column if not exists urgency_at timestamptz;
 create index if not exists leads_urgency_idx on leads (urgency desc nulls last);
+-- Your WhatsApp message for this lead, as you saved it: the opening (situation) and your text below it.
+alter table leads add column if not exists wa_opener text;
+alter table leads add column if not exists wa_body text;
+alter table leads add column if not exists wa_saved_at timestamptz;
 create table if not exists wa_messages (
   id bigserial primary key,
   lead_id uuid references leads(id) on delete cascade,

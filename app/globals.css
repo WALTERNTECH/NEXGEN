@@ -510,3 +510,7 @@ a.cl-v:hover { color: var(--blue); text-decoration: underline; }
 /* Label / value pairs (the "What happened" card). */
 .kv { border-collapse: collapse; }
 .kv td { padding: 3px 14px 3px 0; font-size: 13px; vertical-align: top; }
+
+/* The enforcement stage on a lead: the tag, then what comes next. */
+.stage { margin: 6px 0 2px; }
+.stage .small { margin-top: 3px; white-space: normal; max-width: 300px; }
