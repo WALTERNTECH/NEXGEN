@@ -16,8 +16,16 @@ export interface Note {
   en: string;
   pt: string;
 }
-export type NoteLead = WaLead & { founder_title: string | null; biz_city: string | null; biz_state: string | null };
-export const NOTE_LEAD_COLS = `${WA_LEAD_COLS}, founder_title, biz_city, biz_state`;
+export type NoteLead = WaLead & {
+  founder_title: string | null;
+  biz_city: string | null;
+  biz_state: string | null;
+  cleared_at?: string | null;
+  cleared_kind?: string | null;
+  cleared_from?: string | number | null;
+  cleared_to?: string | number | null;
+};
+export const NOTE_LEAD_COLS = `${WA_LEAD_COLS}, founder_title, biz_city, biz_state, cleared_at, cleared_kind, cleared_from, cleared_to`;
 
 export async function getNote(): Promise<Note> {
   return { en: "", pt: "", ...((await getSetting<Partial<Note>>("wa_note")) ?? {}) };
@@ -71,7 +79,7 @@ export function situation(l: NoteLead): string {
   // Without a trailing full stop ("Inc."), so a sentence never ends in "..".
   const company = (l.dba || l.company_name).replace(/[.\s]+$/, "");
   const amount = money(l.debt_amount, l.currency) ?? money(l.tax_debt, l.currency);
-  const raw = (l.raw ?? {}) as { bank?: string; inscriptions?: Insc[]; in_court?: boolean };
+  const raw = (l.raw ?? {}) as { bank?: string; inscriptions?: Insc[]; in_court?: boolean; cleared?: { how?: string } };
   const key = keyOfLead(l);
 
   if (lang === "pt") {
@@ -92,6 +100,22 @@ export function situation(l: NoteLead): string {
       taxes.length ? ` (${list(taxes, "pt")})` : "",
       oldest && latest && oldest !== latest ? `, de ${oldest} a ${latest}.` : latest ? `, desde ${latest}.` : ".",
     ];
+    if (l.cleared_at) {
+      // A debt that left collection: what it was, and that it's been dealt with.
+      const before = money(l.cleared_from, "BRL") ?? amount ?? "débitos";
+      const how = raw.cleared?.how;
+      parts[0] = `Escrevo sobre a ${company}. Pelo que acompanhei, a empresa tinha ${before} em débitos com a União inscritos em dívida ativa`;
+      parts[3] = oldest && latest && oldest !== latest ? `, de ${oldest} a ${latest}` : latest ? `, desde ${latest}` : "";
+      const after = l.cleared_kind === "paid_down" && money(l.cleared_to, "BRL");
+      const end = after
+        ? `, e reduziu esse valor para ${after}.`
+        : how === "installments" || l.cleared_kind === "in_plan"
+          ? ", e esses débitos foram parcelados."
+          : how === "suspended"
+            ? ", e a cobrança desses débitos foi suspensa."
+            : ", e esses débitos foram regularizados.";
+      return `${hi}\n\n${parts.join("")}${end}`;
+    }
     let text = parts.join("");
     if (court.length && court.length === ins.length) text += ` Esses débitos já estão em cobrança judicial (execução fiscal).`;
     else if (court.length) text += ` Parte deles${courtSum ? ` (${courtSum})` : ""} já está em cobrança judicial (execução fiscal).`;
@@ -101,6 +125,13 @@ export function situation(l: NoteLead): string {
 
   const hi = first ? `Hello ${first},` : "Hello,";
   const date = day(l.filing_date, "en");
+  if (l.cleared_at) {
+    const before = money(l.cleared_from, l.currency) ?? amount;
+    // Cleared debts come from the state tax lists (US).
+    const after = l.cleared_kind === "paid_down" ? money(l.cleared_to, l.currency) : null;
+    const done = after ? `paid it down to ${after}` : l.cleared_kind === "in_plan" ? "put it on a payment plan" : "cleared it";
+    return `${hi}\n\nI'm reaching out about ${company}. I understand the company had ${before ?? "a balance"} in unpaid state taxes${date ? ` from ${date}` : ""}, and has since ${done}.`;
+  }
   if (key === "debt_en") {
     const loan = raw.bank ? `the company's SBA loan with ${raw.bank}` : "the company's SBA loan";
     return `${hi}\n\nI'm reaching out about ${company}. I understand ${loan} was charged off${date ? ` on ${date}` : ""}${amount ? `, and ${amount} is still owed on it` : ", and a balance is still owed on it"}.`;

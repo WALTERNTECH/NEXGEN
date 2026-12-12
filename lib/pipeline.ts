@@ -1,4 +1,5 @@
 import "server-only";
+import { rankUrgency } from "./cleared";
 import {
   appUrl,
   CATEGORIES,
@@ -1265,6 +1266,7 @@ export async function tick(opts: { forceIngest?: boolean } = {}) {
   await step("owner numbers", () => govPhones(Math.max(6_000, 40_000 - (Date.now() - t0))));
   await step("line types", () => checkLineTypes(5));
   await step("whatsapp check", () => pollScan());
+  await step("urgency", () => rankUrgency());
   // Email is no longer part of NEXGEN: no auto-queue, sending, inbox-placement tests or inbox reading.
   return out;
 }

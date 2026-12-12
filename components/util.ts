@@ -63,6 +63,15 @@ export interface Lead {
   wa_status?: string | null;
   gov_phone_checked_at?: string | null;
   source_seen_at?: string | null;
+  /** The debt left the record: paid off (gone from the list) or paid down. */
+  cleared_at?: string | null;
+  cleared_kind?: "paid_off" | "paid_down" | "in_plan" | null;
+  cleared_from?: string | number | null;
+  cleared_to?: string | number | null;
+  cleared_seen_last?: string | null;
+  cleared_note?: string | null;
+  /** How close the record's stage is to a bank freeze, seizure or sale (lib/urgency.ts). */
+  urgency?: number | null;
   owner_lookup_at?: string | null;
   case_summary?: string | null;
   case_notes?: { date: string | null; no: string | null; text: string }[] | null;

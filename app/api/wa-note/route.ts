@@ -1,6 +1,6 @@
 import { getSetting } from "@/lib/config";
 import { one, q } from "@/lib/db";
-import { LEAD_ORDER, viewWhere } from "@/lib/leadQuery";
+import { viewWhere } from "@/lib/leadQuery";
 import { logRun } from "@/lib/runs";
 import { getNote, langOf, NOTE_LEAD_COLS, saveNote, situation, type NoteLead } from "@/lib/waNote";
 import { json } from "../_util";
@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   const view = new URL(req.url).searchParams.get("view") ?? "";
-  const { shown, params } = await viewWhere(new URLSearchParams(view));
+  const { shown, params, order } = await viewWhere(new URLSearchParams(view));
   const rows = await q<NoteLead & { founder_full_name: string | null }>(
-    `select ${NOTE_LEAD_COLS} from leads where ${shown} and wa_present is true and reached_at is null order by ${LEAD_ORDER} limit 1000`,
+    `select ${NOTE_LEAD_COLS} from leads where ${shown} and wa_present is true and reached_at is null order by ${order} limit 1000`,
     params,
   );
   return json({

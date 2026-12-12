@@ -4,7 +4,7 @@ import type { Q } from "./db";
 // Local development only (no DATABASE_URL and NEXGEN_DEMO=1): a handful of sample leads to look at the UI.
 export async function seedDemo(db: Q) {
   const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from leads`);
-  if (rows[0].n > 0) return;
+  if (rows[0].n > 0) return seedExtras(db);
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
   const leads = [
     ["court", "Saadia Distribution LLC", "Saadia Distribution LLC", "1-26-45012", "U.S. Bankruptcy Court, E.D. New York", "Chapter 11 — Subchapter V", "$1,240,000", 1240000, "IRS tax priority + Commercial lenders", day(2), "Petition filed — early restructuring", "David Saadia", "Managing Member", "david@saadiadist.com", "+17185550142", "enriched", false],
@@ -42,4 +42,16 @@ export async function seedDemo(db: Q) {
     await db.query(`insert into email_log (lead_id, kind, recipient_email, subject, body, status, origin, sent_at) values ($1,'initial',$2,'Keystone Freight — a question','Hi Mark, …','sent','auto', now() - interval '2 days')`, [r[0].id, r[0].direct_email]);
     await db.query(`insert into replies (lead_id, from_email, from_name, subject, body, message_id) values ($1,$2,'Mark Ruiz','Re: Keystone Freight — a question','Yes, we could use some help. Can you call me Thursday afternoon?','<demo-1@x>')`, [r[0].id, r[0].direct_email]);
   }
+  await seedExtras(db);
+}
+
+/** Added later, so they also reach demo databases seeded before. */
+async function seedExtras(db: Q) {
+  // Added later (runs on existing demo databases too): a company that cleared its federal debt, and one summoned in court.
+  await db.query(`insert into leads (external_case_id, category, source, country, currency, company_name, case_name, distress_type, debt_amount, tax_debt, debt_amount_text, creditor_summary, filing_date, figures_source, biz_city, biz_state, founder_full_name, founder_first_name, founder_title, founder_source, direct_mobile, phone_line_type, phone_source, phone_owner_match, gov_phone_checked_at, source_seen_at, status, raw, cleared_at, cleared_kind, cleared_from, cleared_to, cleared_seen_last, cleared_note)
+    values ('demo-br-cleared', 'tax', 'pgfn', 'BR', 'BRL', 'Metalúrgica Serra Azul Ltda', 'PGFN Dívida Ativa da União — Metalúrgica Serra Azul Ltda', 'Federal debt cleared (PGFN)', 2310450.8, 2310450.8, 'R$ 2.310.450,80', 'União Federal (PGFN): 4 inscriptions — tax, social security', '2023-05-11', 'PGFN — Dívida Ativa da União open data (2026 Q1)', 'Joinville', 'SC', 'Renata Kowalski', 'Renata', 'Sócio-Administrador (Receita Federal CNPJ register)', 'Receita Federal CNPJ register (Brazil)', '+5547991234567', 'mobile', 'Receita Federal CNPJ register (Brazil)', 'CONFIRMED', now(), now(), 'enriched',
+      '{"cnpj_fmt":"98.765.432/0001-10","pgfn_quarter":"2026_trimestre_01","in_court":true,"inscriptions_total":4,"inscriptions":[{"n":"80 2 23 010101-11","r":"IRPJ","d":"2023-05-11","s":"ATIVA AJUIZADA","a":true,"v":1520000,"k":"Nao_Previdenciario"},{"n":"80 4 24 020202-22","r":"Contribuição previdenciária","d":"2024-09-02","s":"ATIVA EM COBRANCA","a":false,"v":790450.8,"k":"Previdenciario"}],"cleared":{"from_quarter":"2026_trimestre_01","to_quarter":"2026_trimestre_02","how":"gone","now":[]}}'::jsonb,
+      now(), 'paid_off', 2310450.8, 0, '2026-03-31', 'Out of PGFN''s active collection: R$ 2.310.450,80 across 4 inscriptions (tax, social security) in 2026 Q1; nothing left in active collection in 2026 Q2. Its debts no longer appear at all: paid or extinguished.')
+    on conflict (external_case_id) do nothing`).catch(() => undefined);
+  await db.query(`update leads set raw = jsonb_set(raw, '{inscriptions,0,s}', '"CITACAO DO DEVEDOR"') where external_case_id = 'demo-br' and raw->'inscriptions'->0->>'s' = 'ATIVA AJUIZADA'`).catch(() => undefined);
 }

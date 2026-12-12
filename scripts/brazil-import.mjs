@@ -12,6 +12,11 @@
  * A lead is written only when the company is active in the CNPJ register, owes at least MIN_BRL, and has a registered
  * phone. Run:  node --max-old-space-size=8192 scripts/brazil-import.mjs
  * Env: DATABASE_URL (required), MIN_BRL (default 200000), MAX_LEADS (default 20000), WORK_DIR (default ./.brazil)
+ *
+ * Cleared debts. On a new quarter, leads from an earlier quarter that are no longer in active collection are marked
+ * cleared (gone: paid or extinguished; or moved into an installment plan) or paid down, with the figures before and after.
+ * MODE=cleared adds the companies that owed at least MIN_BRL in the previous quarter and have nothing left in active
+ * collection in the latest one, as cleared leads, with their debts as they were.
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -25,6 +30,8 @@ const WORK = process.env.WORK_DIR ?? ".brazil";
 const KEEP = process.env.KEEP_FILES === "1";
 // TEST=1: a quick end-to-end check — the small FGTS debt file and one register file of each kind.
 const TEST = process.env.TEST === "1";
+const CLEARED = process.env.MODE === "cleared";
+const KINDS = TEST ? ["FGTS"] : ["Nao_Previdenciario", "Previdenciario", "FGTS"];
 const RFB_SHARE = "gn672Ad4CF8N6TK"; // the Receita Federal's public share (arquivos.receitafederal.gov.br)
 const RFB_DAV = "https://arquivos.receitafederal.gov.br/public.php/webdav/Dados/Cadastros/CNPJ/";
 const PGFN_PAGE = "https://www.gov.br/pgfn/pt-br/assuntos/divida-ativa-da-uniao/transparencia-fiscal-1/dados-abertos";
@@ -95,6 +102,24 @@ async function latestPgfnQuarter() {
   throw new Error("PGFN: no quarter has all three files");
 }
 
+/** Quarters with all three files published, newest first. */
+async function completeQuarters(n) {
+  const html = await (await fetch(PGFN_PAGE)).text();
+  const qs = [...new Set([...html.matchAll(/dadosabertos\.pgfn\.gov\.br\/(\d{4}_trimestre_\d{2})\//g)].map((m) => m[1]))].sort().reverse();
+  const out = [];
+  for (const q of qs) {
+    const ok = await Promise.all(["Nao_Previdenciario", "Previdenciario", "FGTS"].map(async (k) => (await fetch(`https://dadosabertos.pgfn.gov.br/${q}/Dados_abertos_${k}.zip`, { method: "HEAD" }).catch(() => null))?.ok));
+    if (ok.every(Boolean)) out.push(q);
+    if (out.length >= n) return out;
+  }
+  throw new Error(`PGFN: fewer than ${n} complete quarters`);
+}
+const qLabel = (q) => q.replace("_trimestre_0", " Q").replace("_trimestre_", " Q");
+const qEnd = (q) => {
+  const [y, t] = q.split("_trimestre_");
+  return `${y}-${["03-31", "06-30", "09-30", "12-31"][Number(t) - 1]}`;
+};
+
 const dateIso = (d) => {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d ?? "");
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
@@ -139,54 +164,42 @@ async function pgfnHeader(path) {
   };
 }
 
-/**
- * Companies (CNPJ, principal debtor) with debts in active collection, totalled per company; the biggest ones are kept
- * with their largest inscriptions and the people named co-liable on them. The result is saved next to the downloads,
- * so a restarted import goes straight to the next step.
- */
-async function readPgfn(quarter) {
-  const ck = join(WORK, `pgfn-${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
-  if (existsSync(ck)) {
-    const j = JSON.parse(readFileSync(ck, "utf8"));
-    log(`PGFN: using the saved result (${j.candidates.length.toLocaleString()} companies)`);
-    return j;
-  }
-  const kinds = TEST ? ["FGTS"] : ["Nao_Previdenciario", "Previdenciario", "FGTS"];
+/** One quarter's three files (the latest quarter keeps the plain names; an older one is named by quarter). */
+async function pgfnFiles(quarter, latest) {
   const paths = {};
   const cols = {};
-  for (const kind of kinds) {
-    paths[kind] = await download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${kind}.zip`, `pgfn_${kind}.zip`);
+  for (const kind of KINDS) {
+    paths[kind] = await download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${kind}.zip`, latest ? `pgfn_${kind}.zip` : `pgfn_${quarter}_${kind}.zip`);
     cols[kind] = await pgfnHeader(paths[kind]);
   }
-  const ACTIVE = ["EM COBRAN", ";PRINCIPAL;", ";PESSOA JUR"];
-  const grepCmd = (kind, pats) =>
-    `unzip -p "${paths[kind].replace(/\\/g, "/")}"` + pats.map((p) => ` | LC_ALL=C grep -a -i -F -- "${p}"`).join("");
+  return { paths, cols };
+}
+const ACTIVE = ["EM COBRAN", ";PRINCIPAL;", ";PESSOA JUR"];
+const grepCmd = (f, kind, pats) => `unzip -p "${f.paths[kind].replace(/\\/g, "/")}"` + pats.map((p) => ` | LC_ALL=C grep -a -i -F -- "${p}"`).join("");
 
-  // Pass 1 — awk totals every company's debts in active collection across the three files and hands over only the
-  // companies at or above the minimum. (22+ million rows: far too many to total in JavaScript.)
-  log(`PGFN: totalling company debts`);
-  const parts = kinds.map((k) => `${grepCmd(k, ACTIVE)} | LC_ALL=C awk -F';' '{ print $${cols[k].doc + 1} ";" $${cols[k].valor + 1} }'`);
-  const sumCmd = `( ${parts.join(" ; ")} ) | LC_ALL=C awk -F';' '{ s[$1] += $2 } END { for (k in s) if (s[k] >= ${MIN_BRL}) printf "%s;%.2f\\n", k, s[k] }'`;
+/**
+ * Pass 1 — awk totals every company's debts in active collection across the three files and hands over only the
+ * companies (14-digit CNPJ) at or above the minimum. (22+ million rows: far too many to total in JavaScript.)
+ */
+async function totalsAtLeast(f, min) {
+  const parts = KINDS.map((k) => `${grepCmd(f, k, ACTIVE)} | LC_ALL=C awk -F';' '{ print $${f.cols[k].doc + 1} ";" $${f.cols[k].valor + 1} }'`);
+  const sumCmd = `( ${parts.join(" ; ")} ) | LC_ALL=C awk -F';' '{ s[$1] += $2 } END { for (k in s) if (s[k] >= ${min}) printf "%s;%.2f\\n", k, s[k] }'`;
   const totals = new Map();
-  {
-    const p = spawn("sh", ["-c", sumCmd], { stdio: ["ignore", "pipe", "inherit"] });
-    p.stdout.setEncoding("latin1");
-    for await (const line of createInterface({ input: p.stdout, crlfDelay: Infinity })) {
-      const i = line.lastIndexOf(";");
-      if (i > 0) totals.set(line.slice(0, i), Number(line.slice(i + 1)));
-    }
+  const p = spawn("sh", ["-c", sumCmd], { stdio: ["ignore", "pipe", "inherit"] });
+  p.stdout.setEncoding("latin1");
+  for await (const line of createInterface({ input: p.stdout, crlfDelay: Infinity })) {
+    const i = line.lastIndexOf(";");
+    if (i > 0 && digitsOnly(line.slice(0, i)).length === 14) totals.set(line.slice(0, i), Number(line.slice(i + 1)));
   }
-  // The biggest debtors first; take extra because some are inactive or have no registered phone.
-  const top = [...totals.entries()].filter(([doc]) => digitsOnly(doc).length === 14).sort((a, b) => b[1] - a[1]).slice(0, MAX_LEADS * 3);
-  log(`${totals.size.toLocaleString()} companies owe at least ${brl(MIN_BRL)} in active collection; reading the largest ${top.length.toLocaleString()}`);
-  totals.clear();
+  return totals;
+}
 
-  // Pass 2 — details for those companies only: name, state, dates, in-court flag, kinds and their largest inscriptions.
-  /** formatted CNPJ (as in the file) → aggregate */
-  const debts = new Map(top.map(([doc]) => [doc, null]));
-  for (const kind of kinds) {
-    const h = cols[kind];
-    const p = spawn("sh", ["-c", grepCmd(kind, ACTIVE)], { stdio: ["ignore", "pipe", "inherit"] });
+/** Pass 2 — details for the given companies (CNPJ as in the file): name, state, dates, in-court flag, kinds, largest inscriptions. */
+async function details(f, docs) {
+  const debts = new Map([...docs].map((doc) => [doc, null]));
+  for (const kind of KINDS) {
+    const h = f.cols[kind];
+    const p = spawn("sh", ["-c", grepCmd(f, kind, ACTIVE)], { stdio: ["ignore", "pipe", "inherit"] });
     p.stdout.setEncoding("latin1");
     let n = 0;
     for await (const line of createInterface({ input: p.stdout, crlfDelay: Infinity })) {
@@ -221,19 +234,80 @@ async function readPgfn(quarter) {
     }
     log(`PGFN ${kind}: ${n.toLocaleString()} debts read for the selected companies`);
   }
-  const candidates = [...debts.values()].filter((d) => d && d.total >= MIN_BRL).sort((a, b) => b.total - a.total);
-  debts.clear();
-  for (const d of candidates) {
+  const out = [...debts.values()].filter(Boolean).sort((a, b) => b.total - a.total);
+  for (const d of out) {
     d.ins.sort((a, b) => b.v - a.v);
     if (d.ins.length > 8) d.ins.length = 8;
   }
+  return out;
+}
+
+/**
+ * Where the given companies (CNPJ as in the file) stand in a quarter: what is still in active collection, and the
+ * other situations their debts are in now (Benefício Fiscal, Garantia, Suspenso por decisão judicial…). Absent = nothing.
+ */
+async function watchTotals(f, docs) {
+  const wf = join(WORK, "watch.txt").replace(/\\/g, "/");
+  writeFileSync(wf, [...docs].join("\n") + "\n");
+  const out = new Map();
+  for (const kind of KINDS) {
+    const h = f.cols[kind];
+    const D = h.doc + 1, T = h.tipo + 1, S = h.tipoSit + 1, V = h.valor + 1;
+    const awk = `LC_ALL=C awk -F';' 'NR == FNR { w[$1] = 1; next } ($${D} in w) && tolower($${T}) ~ /principal/ { k = $${D}; seen[k] = 1; if (tolower($${S}) ~ /cobran/) a[k] += $${V}; else if (index(o[k], "|" $${S}) == 0) o[k] = o[k] "|" $${S} } END { for (k in seen) printf "%s;%.2f;%s\\n", k, a[k], o[k] }' "${wf}" -`;
+    const p = spawn("sh", ["-c", `unzip -p "${f.paths[kind].replace(/\\/g, "/")}" | ${awk}`], { stdio: ["ignore", "pipe", "inherit"] });
+    p.stdout.setEncoding("latin1");
+    for await (const line of createInterface({ input: p.stdout, crlfDelay: Infinity })) {
+      const [doc, total, other] = line.split(";");
+      if (!doc) continue;
+      const cur = out.get(doc) ?? { total: 0, other: new Set() };
+      cur.total += Number(total) || 0;
+      for (const o of String(other ?? "").split("|").map((x) => x.trim()).filter(Boolean)) cur.other.add(o);
+      out.set(doc, cur);
+    }
+    log(`PGFN ${kind}: ${out.size.toLocaleString()} of ${docs.length ?? docs.size} companies still listed`);
+  }
+  return out;
+}
+
+/** Nothing left in active collection: why, from the situations the debts are in now. Null = not cleared (guaranteed or suspended). */
+function clearedHow(now) {
+  const other = [...(now?.other ?? [])].join(" | ");
+  if (/benef|negocia|parcel/i.test(other)) return "installments";
+  if (/garantia|suspens/i.test(other)) return null;
+  return "gone";
+}
+const HOW_TEXT = {
+  gone: "Its debts no longer appear at all: paid or extinguished.",
+  installments: "Its debts now show under a tax benefit or installment agreement (Benefício Fiscal), out of active collection.",
+};
+
+/**
+ * Companies (CNPJ, principal debtor) with debts in active collection, totalled per company; the biggest ones are kept
+ * with their largest inscriptions and the people named co-liable on them. The result is saved next to the downloads,
+ * so a restarted import goes straight to the next step.
+ */
+async function readPgfn(quarter) {
+  const ck = join(WORK, `pgfn-${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
+  if (existsSync(ck)) {
+    const j = JSON.parse(readFileSync(ck, "utf8"));
+    log(`PGFN: using the saved result (${j.candidates.length.toLocaleString()} companies)`);
+    return j;
+  }
+  const f = await pgfnFiles(quarter, true);
+  log("PGFN: totalling company debts");
+  const totals = await totalsAtLeast(f, MIN_BRL);
+  // The biggest debtors first; take extra because some are inactive or have no registered phone.
+  const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_LEADS * 3);
+  log(`${totals.size.toLocaleString()} companies owe at least ${brl(MIN_BRL)} in active collection; reading the largest ${top.length.toLocaleString()}`);
+  totals.clear();
+  const candidates = (await details(f, top.map(([doc]) => doc))).filter((d) => d.total >= MIN_BRL);
 
   // Pass 3 — people named co-liable (corresponsáveis) on those companies' inscriptions.
   const needed = new Set(candidates.flatMap((d) => d.ins.map((x) => x.n)));
   const corresp = {};
-  for (const kind of kinds) {
-    const h = cols[kind];
-    for await (const line of zipGrep(paths[kind], ["EM COBRAN", ";CORRESPONSAVEL;", ";PESSOA F"])) {
+  for (const kind of KINDS) {
+    const h = f.cols[kind];
+    for await (const line of zipGrep(f.paths[kind], ["EM COBRAN", ";CORRESPONSAVEL;", ";PESSOA F"])) {
       const c = line.split(";");
       const insc = c[h.insc];
       const nome = c[h.nome];
@@ -246,6 +320,38 @@ async function readPgfn(quarter) {
   writeFileSync(ck, JSON.stringify({ candidates, corresp }));
   log(`${candidates.length.toLocaleString()} companies owe at least ${brl(MIN_BRL)} in active collection`);
   return { candidates, corresp };
+}
+
+/**
+ * MODE=cleared: companies that owed at least MIN_BRL in the previous quarter and have nothing left in active collection
+ * in the latest one, with their debts as they were.
+ */
+async function readCleared(prev, quarter) {
+  const ck = join(WORK, `cleared-${prev}-${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
+  if (existsSync(ck)) {
+    const j = JSON.parse(readFileSync(ck, "utf8"));
+    log(`PGFN cleared: using the saved result (${j.candidates.length.toLocaleString()} companies)`);
+    return j;
+  }
+  const fp = await pgfnFiles(prev, false);
+  const fc = await pgfnFiles(quarter, true);
+  log(`PGFN ${qLabel(prev)}: totalling company debts`);
+  const before = await totalsAtLeast(fp, MIN_BRL);
+  log(`${before.size.toLocaleString()} companies owed at least ${brl(MIN_BRL)} in ${qLabel(prev)}; looking them up in ${qLabel(quarter)}`);
+  const now = await watchTotals(fc, [...before.keys()]);
+  const gone = [...before.entries()]
+    .filter(([doc]) => !((now.get(doc)?.total ?? 0) > 0) && clearedHow(now.get(doc)))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_LEADS * 3);
+  log(`${gone.length.toLocaleString()} of them have nothing left in active collection in ${qLabel(quarter)}`);
+  const candidates = await details(fp, gone.map(([doc]) => doc));
+  for (const d of candidates) {
+    const n = now.get(fmtCnpj(d.cnpj));
+    d.how = clearedHow(n);
+    d.now = [...(n?.other ?? [])];
+  }
+  writeFileSync(ck, JSON.stringify({ candidates, corresp: {} }));
+  return { candidates, corresp: {} };
 }
 
 // ---------- 2. Receita Federal CNPJ register ----------
@@ -306,12 +412,15 @@ const isoDate = (s) => (/^\d{8}$/.test(s ?? "") && s !== "00000000" ? `${s.slice
 
 async function main() {
   const t0 = Date.now();
-  const [quarter, month] = await Promise.all([latestPgfnQuarter(), latestRfbMonth()]);
+  const [quarters, month] = await Promise.all([completeQuarters(CLEARED ? 2 : 1), latestRfbMonth()]);
+  const [quarter, prev] = quarters;
+  if (CLEARED) log(`Cleared debts: companies in PGFN ${qLabel(prev)} with nothing left in active collection in ${qLabel(quarter)}`);
   log(`PGFN quarter ${quarter}; Receita Federal CNPJ month ${month}; minimum ${brl(MIN_BRL)}; up to ${MAX_LEADS} leads`);
 
   // The government servers are slow per connection but serve different files side by side: fetch everything first.
   const files = [
-    ...(TEST ? ["FGTS"] : ["Nao_Previdenciario", "Previdenciario", "FGTS"]).map((k) => () => download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${k}.zip`, `pgfn_${k}.zip`)),
+    ...KINDS.map((k) => () => download(`https://dadosabertos.pgfn.gov.br/${quarter}/Dados_abertos_${k}.zip`, `pgfn_${k}.zip`)),
+    ...(CLEARED ? KINDS.map((k) => () => download(`https://dadosabertos.pgfn.gov.br/${prev}/Dados_abertos_${k}.zip`, `pgfn_${prev}_${k}.zip`)) : []),
     ...["Municipios", "Qualificacoes"].map((n) => () => rfbFile(month, n)),
     ...(TEST ? [1] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).flatMap((i) => [() => rfbFile(month, `Estabelecimentos${i}`), () => rfbFile(month, `Socios${i}`)]),
   ];
@@ -325,7 +434,9 @@ async function main() {
     }
   }));
 
-  const pg0 = await readPgfn(quarter);
+  const pg0 = CLEARED ? await readCleared(prev, quarter) : await readPgfn(quarter);
+  // The quarter the figures come from.
+  const figQ = CLEARED ? prev : quarter;
   const candidates = pg0.candidates;
   const corresp = new Map(Object.entries(pg0.corresp));
   const want = new Map(candidates.map((d) => [d.cnpj, d]));
@@ -333,7 +444,7 @@ async function main() {
 
   const [municipios, quals] = await Promise.all([lookup(month, "Municipios"), lookup(month, "Qualificacoes")]);
 
-  const rfbCk = join(WORK, `rfb-${month}-${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
+  const rfbCk = join(WORK, `rfb-${month}-${CLEARED ? `cleared-${prev}-` : ""}${quarter}-${MIN_BRL}-${MAX_LEADS}.json`);
   let estab = new Map();
   let socios = new Map();
   if (existsSync(rfbCk)) {
@@ -412,13 +523,22 @@ async function main() {
       case_number: insc[0]?.n ?? null,
       company_name: cap(d.name),
       dba: e.fantasia ? cap(e.fantasia) : null,
-      distress_type: d.inCourt ? "Federal debt in court collection (PGFN)" : "Federal debt in active collection (PGFN)",
+      distress_type: CLEARED ? "Federal debt cleared (PGFN)" : d.inCourt ? "Federal debt in court collection (PGFN)" : "Federal debt in active collection (PGFN)",
       debt_amount: Math.round(d.total * 100) / 100,
       tax_debt: Math.round(d.total * 100) / 100,
       debt_amount_text: brl(d.total),
       creditor_summary: `União Federal (PGFN): ${d.count} inscription${d.count > 1 ? "s" : ""} — ${[...d.kinds].join(", ")}`,
       filing_date: d.first,
-      figures_source: `PGFN — Dívida Ativa da União open data (${quarter.replace("_trimestre_", " Q").replace(/Q0/, "Q")})`,
+      figures_source: `PGFN — Dívida Ativa da União open data (${qLabel(figQ)})`,
+      ...(CLEARED
+        ? {
+            cleared_kind: d.how === "installments" ? "in_plan" : "paid_off",
+            cleared_from: Math.round(d.total * 100) / 100,
+            cleared_to: 0,
+            cleared_seen_last: qEnd(prev),
+            cleared_note: `Out of PGFN's active collection: ${brl(d.total)} across ${d.count} inscription${d.count > 1 ? "s" : ""} (${[...d.kinds].join(", ")}) in ${qLabel(prev)}; nothing left in active collection in ${qLabel(quarter)}. ${HOW_TEXT[d.how]}`,
+          }
+        : {}),
       biz_city: city || null,
       biz_state: e.uf || d.uf || null,
       biz_address: [e.address, city, e.uf, e.cep && `CEP ${e.cep}`].filter(Boolean).join(", "),
@@ -435,7 +555,8 @@ async function main() {
       gov_contact: { source: SOURCE, url: "https://solucoes.receita.fazenda.gov.br/Servicos/cnpjreva/Cnpjreva_Solicitacao.asp", id: `CNPJ ${fmtCnpj(d.cnpj)}`, name: who?.name ?? cap(d.name), title: who ? who.qual : "Company registration", phone: phone.e164, owner },
       cl_url: "https://www.listadevedores.pgfn.gov.br/",
       raw: {
-        cnpj: d.cnpj, cnpj_fmt: fmtCnpj(d.cnpj), pgfn_quarter: quarter, rfb_month: month, in_court: d.inCourt, inscriptions_total: d.count,
+        cnpj: d.cnpj, cnpj_fmt: fmtCnpj(d.cnpj), pgfn_quarter: figQ, rfb_month: month,
+        ...(CLEARED ? { cleared: { from_quarter: prev, to_quarter: quarter, how: d.how, now: d.now } } : {}), in_court: d.inCourt, inscriptions_total: d.count,
         inscriptions: insc, corresponsaveis: co, partners, phones: e.phones.map((p) => p.e164), status_since: e.situacaoDate, started: e.started,
         cnae: e.cnae, special_status: e.special || null, filed,
       },
@@ -453,15 +574,16 @@ async function main() {
       company_name text, dba text, distress_type text, debt_amount numeric, tax_debt numeric, debt_amount_text text, creditor_summary text,
       filing_date date, figures_source text, biz_city text, biz_state text, biz_address text, founder_full_name text, founder_first_name text,
       founder_last_name text, founder_title text, founder_source text, direct_mobile text, phone_line_type text, phone_source text,
-      phone_owner_match text, phone_note text, gov_contact jsonb, cl_url text, raw jsonb`;
+      phone_owner_match text, phone_note text, gov_contact jsonb, cl_url text, raw jsonb, cleared_kind text, cleared_from numeric,
+      cleared_to numeric, cleared_seen_last timestamptz, cleared_note text`;
     const names = COLS.split(",").map((s) => s.trim().split(" ")[0]);
     let written = 0;
     for (let i = 0; i < leads.length; i += 500) {
       const batch = leads.slice(i, i + 500);
       await c.query(
-        `insert into nexgen.leads (${names.join(", ")}, status, gov_phone_checked_at, phone_checked_at, source_seen_at, details_checked_at)
-         select ${names.join(", ")}, 'enriched', now(), now(), now(), now() from jsonb_to_recordset($1::jsonb) as x(${COLS})
-         on conflict (external_case_id) do update set
+        `insert into nexgen.leads (${names.join(", ")}, cleared_at, status, gov_phone_checked_at, phone_checked_at, source_seen_at, details_checked_at)
+         select ${names.join(", ")}, case when cleared_kind is not null then now() end, 'enriched', now(), now(), now(), now() from jsonb_to_recordset($1::jsonb) as x(${COLS})
+         on conflict (external_case_id) do ${CLEARED ? "nothing" : `update set
            debt_amount = excluded.debt_amount, tax_debt = excluded.tax_debt, debt_amount_text = excluded.debt_amount_text,
            creditor_summary = excluded.creditor_summary, distress_type = excluded.distress_type, figures_source = excluded.figures_source,
            filing_date = excluded.filing_date, dba = excluded.dba, biz_city = excluded.biz_city, biz_state = excluded.biz_state,
@@ -469,20 +591,65 @@ async function main() {
            founder_last_name = excluded.founder_last_name, founder_title = excluded.founder_title, founder_source = excluded.founder_source,
            direct_mobile = excluded.direct_mobile, phone_line_type = excluded.phone_line_type, phone_source = excluded.phone_source,
            phone_owner_match = excluded.phone_owner_match, phone_note = excluded.phone_note, gov_contact = excluded.gov_contact,
-           raw = excluded.raw, source_seen_at = now(), gov_phone_checked_at = now(), updated_at = now()`,
+           raw = excluded.raw, source_seen_at = now(), gov_phone_checked_at = now(), updated_at = now(),
+           cleared_at = null, cleared_kind = null, cleared_from = null, cleared_to = null, cleared_seen_last = null, cleared_note = null`}`,
         [JSON.stringify(batch)],
       );
       written += batch.length;
     }
     await c.query(`insert into nexgen.runs (kind, ok, summary, detail) values ('ingest', true, $1, $2)`, [
-      `Brazil: ${written} companies with federal debt (PGFN ${quarter}) and a phone registered with the Receita Federal (${month})`,
+      CLEARED
+        ? `Brazil: ${written} companies that cleared their federal debt (PGFN ${qLabel(prev)} → ${qLabel(quarter)}), with a phone registered with the Receita Federal (${month})`
+        : `Brazil: ${written} companies with federal debt (PGFN ${quarter}) and a phone registered with the Receita Federal (${month})`,
       JSON.stringify({ quarter, month, min_brl: MIN_BRL, candidates: candidates.length, inactive, no_phone: noPhone, minutes: Math.round((Date.now() - t0) / 60000) }),
     ]);
     log(`wrote ${written.toLocaleString()} leads in ${Math.round((Date.now() - t0) / 60000)} min`);
+    if (!CLEARED) await markStale(c, quarter);
   } finally {
     c.release();
     await pool.end();
   }
+}
+
+/**
+ * Leads from an earlier quarter that this quarter's list didn't refresh: look each one up in this quarter's files. Nothing
+ * left in active collection → cleared (gone, or in an installment plan); less than before → paid down.
+ */
+async function markStale(c, quarter) {
+  const stale = (
+    await c.query(
+      `select id, raw->>'cnpj_fmt' as doc, coalesce(nullif(debt_amount, 0), tax_debt) as amount, raw->>'pgfn_quarter' as q, source_seen_at
+       from nexgen.leads where source = 'pgfn' and cleared_at is null and coalesce(raw->>'pgfn_quarter', '') <> $1 and raw->>'cnpj_fmt' is not null`,
+      [quarter],
+    )
+  ).rows;
+  if (!stale.length) return;
+  log(`${stale.length.toLocaleString()} leads from an earlier quarter: checking them in ${qLabel(quarter)}`);
+  const now = await watchTotals(await pgfnFiles(quarter, true), stale.map((l) => l.doc));
+  let cleared = 0, down = 0;
+  for (const l of stale) {
+    const before = Number(l.amount) || 0;
+    const n = now.get(l.doc);
+    const after = n?.total ?? 0;
+    const was = l.q ? qLabel(l.q) : "the earlier list";
+    let kind, note;
+    if (after <= 0) {
+      const how = clearedHow(n);
+      if (!how) continue;
+      kind = how === "installments" ? "in_plan" : "paid_off";
+      note = `Out of PGFN's active collection: ${brl(before)} in ${was}; nothing left in active collection in ${qLabel(quarter)}. ${HOW_TEXT[how]}`;
+      cleared++;
+    } else if (after < before - 0.5) {
+      kind = "paid_down";
+      note = `Paid down: ${brl(before)} in active collection in ${was}, ${brl(after)} in ${qLabel(quarter)} (${brl(before - after)} less).`;
+      down++;
+    } else continue;
+    await c.query(
+      `update nexgen.leads set cleared_at = now(), cleared_kind = $2, cleared_from = $3, cleared_to = $4, cleared_seen_last = $5, cleared_note = $6 where id = $1`,
+      [l.id, kind, before, Math.max(0, Math.round(after * 100) / 100), l.q ? qEnd(l.q) : l.source_seen_at, note],
+    );
+  }
+  log(`${cleared} cleared, ${down} paid down since ${stale[0].q ? qLabel(stale[0].q) : "the earlier list"}`);
 }
 
 main().catch((e) => {

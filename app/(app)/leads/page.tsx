@@ -9,14 +9,19 @@ import { IDownload } from "@/components/icons";
 import { CheckRun } from "@/components/CheckRun";
 import { WaScan } from "@/components/WaScan";
 import { WaSend } from "@/components/WaSend";
+import { URGENT_MIN } from "@/lib/urgency";
 import { GROUPS, GROUP_NAME, GROUP_COLOR, GROUP_HINT, groupOf, type Group, TAX_KINDS, TAX_KIND_NAME, TAX_KIND_HINT, taxKindOf, type TaxKind } from "@/components/util";
 import { api, CAT_COLOR, CAT_LABEL, CAT_NAME, CATS, contactState, isNew, usd, type Category, type Lead , money, canWhatsApp } from "@/components/util";
 
-type Filter = "all" | "new" | "not_contacted" | "contacted" | "agreed" | "wa_sent" | "owner" | "on_whatsapp" | "not_on_whatsapp" | "wa_unchecked" | "whatsapp" | "us" | "br";
+type Filter = "all" | "urgent" | "new" | "not_contacted" | "contacted" | "agreed" | "wa_sent" | "owner" | "on_whatsapp" | "not_on_whatsapp" | "wa_unchecked" | "whatsapp" | "us" | "br";
+/** The tabs: what's still owed, by kind, then the debts that were cleared. */
+type Tab = Group | "all" | "cleared";
+const CLEARED_HINT = "Companies that had these debts and cleared them: gone from the list (paid off) or paid down, with the figures before and after";
 type Source = "all" | "incoming" | "backfill";
 
 const FILTERS: { id: Filter; label: string; test: (l: Lead) => boolean }[] = [
   { id: "all", label: "All", test: () => true },
+  { id: "urgent", label: "Most urgent", test: (l) => !l.cleared_at && (l.urgency ?? 0) >= URGENT_MIN },
   { id: "new", label: "New", test: isNew },
   { id: "not_contacted", label: "Not contacted", test: (l) => !l.reached_at },
   { id: "contacted", label: "Contacted", test: (l) => Boolean(l.reached_at) },
@@ -140,7 +145,7 @@ export default function LeadsPage() {
   const [scan, setScan] = useState(false);
   const [send, setSend] = useState(false);
   const { feed, search, refresh, toast } = useFeed();
-  const [cat, setCat] = useState<Group | "all">("all");
+  const [cat, setCat] = useState<Tab>("all");
   const [filter, setFilter] = useState<Filter>("all");
   const [kind, setKind] = useState<TaxKind | "all">("all");
   const [role, setRole] = useState<Role>("all");
@@ -152,7 +157,7 @@ export default function LeadsPage() {
     const p = new URL(window.location.href).searchParams;
     const c = p.get("cat");
     const f = p.get("filter");
-    if (c && (GROUPS as string[]).includes(c)) setCat(c as Group);
+    if (c && ([...GROUPS, "cleared"] as string[]).includes(c)) setCat(c as Tab);
     if (f && FILTERS.some((x) => x.id === f)) setFilter(f as Filter);
   }, []);
 
@@ -249,8 +254,8 @@ export default function LeadsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>{cat === "all" ? "Leads" : cat === "tax" && kind !== "all" ? TAX_KIND_NAME[kind] : GROUP_NAME[cat]}</h1>
-          <p>{`${total.toLocaleString()} lead${total === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}`}</p>
+          <h1>{cat === "all" ? "Leads" : cat === "tax" && kind !== "all" ? TAX_KIND_NAME[kind] : cat === "cleared" ? "Cleared debts" : GROUP_NAME[cat]}</h1>
+          <p>{`${total.toLocaleString()} lead${total === 1 ? "" : "s"}, each with a number from a government record${totals ? ` · ${totals} owed` : ""}${cat === "cleared" ? " before clearing" : ""}`}</p>
         </div>
         <div className="row">
           {(counts.unseen ?? 0) > 0 && (
@@ -305,7 +310,7 @@ export default function LeadsPage() {
       )}
 
       <div className="tabs" role="tablist">
-        {(["all", ...GROUPS] as const).map((c) => (
+        {(["all", ...GROUPS, "cleared"] as const).map((c) => (
           <button
             key={c}
             role="tab"
@@ -315,14 +320,14 @@ export default function LeadsPage() {
               setCat(c);
               setKind("all");
             }}
-            title={c === "all" ? undefined : GROUP_HINT[c]}
+            title={c === "all" ? undefined : c === "cleared" ? CLEARED_HINT : GROUP_HINT[c]}
           >
             {c !== "all" && (
               <span className="cat">
-                <i style={{ background: GROUP_COLOR[c] }} />
+                <i style={{ background: c === "cleared" ? "var(--good)" : GROUP_COLOR[c] }} />
               </span>
             )}
-            {c === "all" ? "All" : GROUP_NAME[c]}
+            {c === "all" ? "All" : c === "cleared" ? "Cleared" : GROUP_NAME[c]}
             <span className="n">{(counts[c] ?? 0).toLocaleString()}</span>
           </button>
         ))}
@@ -356,7 +361,12 @@ export default function LeadsPage() {
       <div className="toolbar">
         <div className="chips">
           {FILTERS.map((x) => (
-            <button key={x.id} className={`chip ${filter === x.id ? "on" : ""}`} onClick={() => setFilter(x.id)}>
+            <button
+              key={x.id}
+              className={`chip ${filter === x.id ? "on" : ""}`}
+              onClick={() => setFilter(x.id)}
+              title={x.id === "urgent" ? "Closest to a bank freeze, seizure or sale: auction scheduled, seizure requested, summoned in court, NY tax warrant. Most urgent first, then the most owed." : undefined}
+            >
               {x.label}
             </button>
           ))}

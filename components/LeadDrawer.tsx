@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeed } from "./feed";
 import { Story, type StoryLead, type TimelineItem } from "./Story";
 import { ContactedBox } from "./LeadList";
+import { StandingCard } from "./Standing";
 import { waCheckLink } from "./util";
 import { waLink, waMessage } from "./util";
 import { IX, IPhone, IWhatsApp, ILinkedIn, IExternal, IUserSearch, IReply, ITrash } from "./icons";
@@ -176,6 +177,7 @@ export function LeadDrawer({ id, onClose }: { id: string; onClose: () => void })
         </div>
 
         <div className="drawer-b">
+          <StandingCard l={l} />
           <div className="bigacts">
             <a className={`bigact ${l.direct_mobile ? "" : "off"}`} href={l.direct_mobile ? telHref(l.direct_mobile) : undefined}>
               <IPhone />

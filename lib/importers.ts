@@ -1,4 +1,5 @@
 import "server-only";
+import { markCleared } from "./cleared";
 import { getSetting, setSetting, getSettings, type Category } from "./config";
 import { q, lease, release } from "./db";
 import { isBusiness, looksLikePerson, splitFullName } from "./extract";
@@ -76,7 +77,8 @@ export async function saveRows(rows: Row[], minIndividual: number): Promise<numb
          is_individual, founder_full_name, founder_first_name, founder_last_name, founder_title, founder_source, figures_source, details_checked_at, source_seen_at)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'researching',$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26, now(), now())
        on conflict (external_case_id) do update set debt_amount = excluded.debt_amount, debt_amount_text = excluded.debt_amount_text,
-         tax_debt = coalesce(excluded.tax_debt, leads.tax_debt), raw = coalesce(leads.raw, '{}'::jsonb) || coalesce(excluded.raw, '{}'::jsonb), source_seen_at = now(), updated_at = now()
+         tax_debt = coalesce(excluded.tax_debt, leads.tax_debt), raw = coalesce(leads.raw, '{}'::jsonb) || coalesce(excluded.raw, '{}'::jsonb), source_seen_at = now(), updated_at = now(),
+         cleared_at = null, cleared_kind = null, cleared_from = null, cleared_to = null, cleared_seen_last = null, cleared_note = null
        returning (xmax = 0) as inserted`,
       [
         r.key,
@@ -151,10 +153,13 @@ export async function importCdtfa(force = false): Promise<string> {
       raw: { partners, paid: f[7] || null },
     });
   }
+  const startedAt = new Date();
+  const prevRows = (await getSetting<{ rows: number }>("cdtfa_status"))?.rows;
   const added = await saveRows(rows, s.individual_min_amount);
+  const cleared = await markCleared({ source: "cdtfa", label: "CDTFA Top 500 list of delinquent sales & use taxpayers", all: rows.map((r) => ({ key: r.key, amount: r.amount })), prevAt: last, prevRows, rows: rows.length, startedAt });
   await setSetting("cdtfa_imported_at", new Date().toISOString());
   await setSetting("cdtfa_status", { rows: rows.length, added, at: new Date().toISOString() });
-  await logRun("ingest", true, `Tax arrears (CDTFA Top 500): ${rows.length} businesses on the list, ${added} new — queued for owner & email search`);
+  await logRun("ingest", true, `Tax arrears (CDTFA Top 500): ${rows.length} businesses on the list, ${added} new${cleared ? `, ${cleared} cleared since the last list` : ""} — queued for owner & email search`);
   if (added) await notify({ title: `${added} businesses with unpaid tax`, body: "From California's Top 500 list — searching for their owners' emails", url: "/leads?cat=tax", tag: "cdtfa" });
   return `${rows.length} listed, ${added} new`;
   } finally {

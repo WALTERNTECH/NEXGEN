@@ -298,6 +298,15 @@ alter table leads add column if not exists wa_present boolean;
 alter table leads add column if not exists wa_checked_at timestamptz;
 -- When the number went to the outside WhatsApp checker (so a number it could not answer is not sent again and again).
 alter table leads add column if not exists wa_scan_at timestamptz;
+alter table leads add column if not exists cleared_at timestamptz;
+alter table leads add column if not exists cleared_kind text;
+alter table leads add column if not exists cleared_from numeric;
+alter table leads add column if not exists cleared_to numeric;
+alter table leads add column if not exists cleared_seen_last timestamptz;
+alter table leads add column if not exists cleared_note text;
+alter table leads add column if not exists urgency smallint;
+alter table leads add column if not exists urgency_at timestamptz;
+create index if not exists leads_urgency_idx on leads (urgency desc nulls last);
 create table if not exists wa_messages (
   id bigserial primary key,
   lead_id uuid references leads(id) on delete cascade,

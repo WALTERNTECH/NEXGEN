@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useFeed, whenText } from "./feed";
 import { SendingSoon } from "./Checks";
+import { StagePills } from "./Standing";
 import { PlacementLine } from "./Placement";
 import { IMail, IPhone, IWhatsApp, IDetails, ITrash, IGlobe } from "./icons";
 import { canWhatsApp, phoneTag, placeOf, money, waLink, groupOf, GROUP_NAME, GROUP_COLOR, dateLabel } from "./util";
@@ -310,6 +311,7 @@ export function LeadList({ leads, selectable = true, empty }: { leads: Lead[]; s
                       {l.is_historical_backfill && <span className="pill gray">BACKFILL</span>}
                     </div>
                     <div className="small muted">{placeOf(l)}</div>
+                    <StagePills l={l} />
                     <div className="small">
                       <span className="cat" style={{ marginRight: 8 }}>
                         <i style={{ background: GROUP_COLOR[groupOf(l)] }} />

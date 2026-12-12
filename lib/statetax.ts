@@ -1,4 +1,5 @@
 import "server-only";
+import { markCleared } from "./cleared";
 import { getSetting, setSetting, getSettings } from "./config";
 import { lease, release } from "./db";
 import { logRun } from "./runs";
@@ -132,10 +133,13 @@ export async function importStateTaxes(): Promise<string> {
   try {
     const { records, file } = await fetchRecords(due);
     const rows = records.filter((r) => r.amount >= s.tax_min_amount).map((r) => toRow(due, r));
+    const prev = state[due]?.error ? null : state[due];
+    const startedAt = new Date();
     const added = await saveRows(rows, s.individual_min_amount);
+    const cleared = await markCleared({ source: `tax_${due}`, label: `${TAX_STATES[due].label} list`, all: records.map((r) => ({ key: toRow(due, r).key, amount: r.amount })), prevAt: prev?.at, prevRows: prev?.rows, rows: rows.length, startedAt });
     state[due] = { at: new Date().toISOString(), rows: rows.length, added };
     await setSetting("tax_states_status", state);
-    await logRun("ingest", true, `Tax arrears — ${TAX_STATES[due].label}: ${records.length} listed, ${rows.length} owe at least $${s.tax_min_amount.toLocaleString()}, ${added} new queued for email search`, { file });
+    await logRun("ingest", true, `Tax arrears — ${TAX_STATES[due].label}: ${records.length} listed, ${rows.length} owe at least $${s.tax_min_amount.toLocaleString()}, ${added} new queued for email search${cleared ? `, ${cleared} cleared since the last list` : ""}`, { file });
     if (added) await notify({ title: `${added} businesses with unpaid ${due === "ca_ftb" ? "California" : TAX_STATES[due].label.split(" ")[0]} tax`, body: "Searching for their owners' emails", url: "/leads?cat=tax", tag: `tax-${due}` });
     return `${due}: ${rows.length} listed, ${added} new`;
   } catch (e) {

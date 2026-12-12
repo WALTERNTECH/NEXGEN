@@ -1,6 +1,6 @@
 import { q, one } from "@/lib/db";
 import { LEAD_COLS } from "@/lib/leads";
-import { FILTER_SQL, GROUP_SQL, KIND_SQL, LEAD_ORDER, ROLE_SQL, viewWhere } from "@/lib/leadQuery";
+import { FILTER_SQL, GROUP_SQL, KIND_SQL, ROLE_SQL, viewWhere } from "@/lib/leadQuery";
 import { json } from "../../_util";
 
 export const dynamic = "force-dynamic";
@@ -14,23 +14,23 @@ export async function GET(req: Request) {
   const limit = Math.min(500, Math.max(1, Number(u.get("limit")) || 100));
   const offset = Math.max(0, Number(u.get("offset")) || 0);
   const ids = u.get("ids"); // for the run modals: every matching lead's id
-  const { params, filtered, inKind, shown } = await viewWhere(u);
+  const { params, filtered, inKind, shown, order } = await viewWhere(u);
 
   if (ids) {
     // ids=check: mobiles not yet checked on WhatsApp (for the check run); otherwise mobiles not yet contacted.
     const which = ids === "check" ? FILTER_SQL.wa_unchecked : `reached_at is null and ${FILTER_SQL.whatsapp}`;
-    const rows = await q<{ id: string }>(`select id from leads where ${shown} and ${which} order by ${LEAD_ORDER} limit 5000`, params);
+    const rows = await q<{ id: string }>(`select id from leads where ${shown} and ${which} order by ${order} limit 5000`, params);
     return json({ ids: rows.map((r) => r.id) });
   }
 
   // rows=1 (Show more): just the next page — the counts are already on screen.
   if (u.get("rows") === "1") {
-    const leads = await q(`select ${LEAD_COLS} from leads where ${shown} order by ${LEAD_ORDER} limit ${limit} offset ${offset}`, params);
+    const leads = await q(`select ${LEAD_COLS} from leads where ${shown} order by ${order} limit ${limit} offset ${offset}`, params);
     return json({ leads, offset });
   }
 
   const [leads, counts, kinds, sums, roles] = await Promise.all([
-    q(`select ${LEAD_COLS} from leads where ${shown} order by ${LEAD_ORDER} limit ${limit} offset ${offset}`, params),
+    q(`select ${LEAD_COLS} from leads where ${shown} order by ${order} limit ${limit} offset ${offset}`, params),
     one<Record<string, string>>(
       `select count(*) as "all", ${Object.entries(GROUP_SQL)
         .map(([g, sql]) => `count(*) filter (where ${sql}) as ${g}`)

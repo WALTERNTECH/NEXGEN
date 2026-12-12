@@ -506,3 +506,7 @@ a.cl-v:hover { color: var(--blue); text-decoration: underline; }
 .sendrun { position: fixed; z-index: 60; inset: 0; margin: auto; height: fit-content; animation: none; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 16px; }
 .sendrun-bar { height: 4px; background: var(--line); border-radius: 4px; margin-top: 10px; overflow: hidden; }
 .sendrun-bar i { display: block; height: 100%; background: #1baf7a; transition: width .2s; }
+
+/* Label / value pairs (the "What happened" card). */
+.kv { border-collapse: collapse; }
+.kv td { padding: 3px 14px 3px 0; font-size: 13px; vertical-align: top; }
